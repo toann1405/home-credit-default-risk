@@ -9,7 +9,6 @@ Mục tiêu cốt lõi của dự án là phân cấp nhóm rủi ro: đảm b�
 
 ## 🗂️ Cấu trúc thư mục (Folder Structure)
 
-Dự án tuân theo chuẩn hóa quản trị Data Science:
 ```plaintext
 ├── data/
 │   ├── raw/                 # Dữ liệu CSV thô (⚠ KHÔNG push lên Git)
@@ -33,7 +32,7 @@ Mỗi một nhánh dữ liệu trong `notebooks/` đều được tự động l
 3. **Data Noise**: Ngăn chặn rác tạp âm (Cờ liên lạc, Mã hành chính, Dữ liệu đã vượt quá 3 năm lịch sử).
 4. **Data Leakage & Multicollinearity**: Lọc bỏ sự lặp lại quá mức của dữ liệu (Ví dụ: 3 biến thể AVG, MODE, MEDI của đặc tính nhà ở), hoặc yếu tố rò rỉ điểm đóng nợ.
 
-## 🛠 Hướng dẫn Cài đặt & Làm việc nhóm (Team Setup Guide)
+## 🛠 Hướng dẫn Cài đặt 
 
 ### 1. Môi trường Python (Khuyến nghị Conda)
 Trong Terminal, gõ các lệnh sau để khởi tạo môi trường phân tích y hệt nhau, tránh xung đột phiên bản máy người này với máy người khác:
