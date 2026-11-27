@@ -12,3 +12,6 @@ env/
 artifacts/
 logs/
 outputs/
+
+# Parquet d?c trung sinh l?i du?c b?ng python -m src.run_features (n?ng, không commit)
+data/processed/*_v2.parquet

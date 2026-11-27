@@ -23,7 +23,7 @@ LEGACY_PROCESSED_DIR = REPO_ROOT / "data" / "processed"
 DEFAULT_OUTPUT_ROOT = r"D:\home-credit-artifacts"
 OUTPUT_ROOT = Path(os.environ.get("HC_OUTPUT_ROOT", DEFAULT_OUTPUT_ROOT))
 
-PROCESSED_DIR = OUTPUT_ROOT / "processed"   # train/test_engineered_{v1,v2}.parquet
+PROCESSED_DIR = REPO_ROOT / "data" / "processed"   # train/test_engineered_v2.parquet, để chung trong repo (đã .gitignore)
 ARTIFACTS_DIR = OUTPUT_ROOT / "artifacts"   # model, OOF, holdout, config cho app
 LOGS_DIR = OUTPUT_ROOT / "logs"             # log của các job chạy nền
 
