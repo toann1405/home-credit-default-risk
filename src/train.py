@@ -2,8 +2,9 @@
 Huấn luyện + đánh giá toàn bộ mô hình cho MỘT bộ đặc trưng (v1 hoặc v2).
 
 Ví dụ:
-    python -m src.train --version v2 --tune --stacking --fs      # bộ mới, có Optuna
-    python -m src.train --version v1 --params-from v2             # ablation bộ cũ
+    python -m src.train --tune --stacking --fs                       # tune cả LGBM + XGB
+    python -m src.train --tune --tune-models xgb --n-trials-xgb 20 --stacking --fs
+        # chỉ tune XGB, LGBM lấy từ best_params.json đã lưu (tiết kiệm ~70 phút)
 
 Thiết kế đánh giá (để không "tự lừa mình"):
 1. Tách 20% HOLDOUT (stratified) NGAY ĐẦU TIÊN, trước mọi quyết định. Holdout chỉ
@@ -177,9 +178,10 @@ def tune(name, X, y, spw, n_trials, n_jobs, log):
         return float(np.mean(scores))
 
     def progress(study, trial):
-        log.info('[%s] trial %d %s value=%s best=%.5f', name, trial.number, trial.state.name,
-                 None if trial.value is None else round(trial.value, 5),
-                 study.best_value if study.best_trial else float('nan'))
+        log.info('[%s] trial %d %s value=%s best=%.5f params=%s n_est=%s', name, trial.number,
+                 trial.state.name, None if trial.value is None else round(trial.value, 5),
+                 study.best_value if study.best_trial else float('nan'), trial.params,
+                 trial.user_attrs.get('n_estimators'))
 
     study = optuna.create_study(direction='maximize',
                                 sampler=optuna.samplers.TPESampler(seed=config.RANDOM_STATE),
@@ -229,6 +231,10 @@ def main():
     ap.add_argument('--tune', action='store_true')
     ap.add_argument('--params-from', default=None, help='lấy best_params.json của version khác')
     ap.add_argument('--n-trials', type=int, default=50)
+    ap.add_argument('--n-trials-xgb', type=int, default=None,
+                    help='số trial riêng cho XGB (mặc định = --n-trials); XGB chậm hơn LGBM ~2-3 lần')
+    ap.add_argument('--tune-models', default='lgbm,xgb',
+                    help='mô hình cần tune; mô hình còn lại lấy tham số từ best_params.json đã lưu')
     ap.add_argument('--n-jobs', type=int, default=6)
     ap.add_argument('--models', default='logreg,rf,mlp,xgb,lgbm')
     ap.add_argument('--stacking', action='store_true')
@@ -256,12 +262,21 @@ def main():
 
     # ---- Tham số boosting
     if args.tune:
+        to_tune = [m for m in ('lgbm', 'xgb') if m in args.tune_models.split(',')]
         best = {}
-        for name in ('lgbm', 'xgb'):
+        if len(to_tune) < 2:
+            # Mô hình không tune lại thì dùng tham số đã tune trước đó (cùng split, cùng holdout)
+            src = config.artifacts_dir(args.params_from or args.version) / 'best_params.json'
+            best = {k: v for k, v in json.loads(src.read_text()).items() if k not in to_tune}
+            log.info('Reusing best params for %s from %s', list(best), src)
+        for name in to_tune:
+            n_trials = args.n_trials_xgb if (name == 'xgb' and args.n_trials_xgb) else args.n_trials
             t = time.time()
-            best[name], study = tune(name, X_tr, y_tr, spw, args.n_trials, args.n_jobs, log)
+            best[name], study = tune(name, X_tr, y_tr, spw, n_trials, args.n_jobs, log)
             timings[f'optuna_{name}_min'] = (time.time() - t) / 60
             study.trials_dataframe().to_csv(out / f'optuna_{name}_trials.csv', index=False)
+            # Lưu ngay sau mỗi mô hình để job bị dừng giữa chừng không mất kết quả tuning
+            (out / 'best_params.json').write_text(json.dumps(best, indent=2))
     else:
         src = config.artifacts_dir(args.params_from or args.version) / 'best_params.json'
         best = json.loads(src.read_text())
