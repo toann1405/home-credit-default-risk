@@ -88,7 +88,9 @@ def load_split(version: str, log):
 # ----------------------------------------------------------------------------------
 def lgbm(params, spw, n_jobs):
     # scale_pos_weight = (#tốt / #xấu): tăng trọng số lớp vỡ nợ hiếm để mô hình không bỏ qua nó
-    return lgb.LGBMClassifier(**params, scale_pos_weight=spw, subsample_freq=1,
+    # metric='auc': early stopping chỉ theo dõi AUC. Nếu để mặc định (logloss), logloss trên
+    # validation xấu đi rất sớm vì scale_pos_weight đẩy xác suất lên -> dừng quá sớm, mô hình yếu.
+    return lgb.LGBMClassifier(**params, scale_pos_weight=spw, subsample_freq=1, metric='auc',
                               random_state=config.RANDOM_STATE, n_jobs=n_jobs, verbose=-1)
 
 
