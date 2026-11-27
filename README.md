@@ -6,7 +6,7 @@ Dự án khai phá dữ liệu dự đoán rủi ro vỡ nợ (Default Risk) c�
 
 - Dữ liệu từ 5 bảng: `application`, `bureau`, `installments_payments`, `previous_application`, `POS_CASH_balance`.
 - Đặc trưng: tổng hợp theo khách hàng từ cả 5 bảng, gồm hành vi trả nợ gần đây (cửa sổ 365/180/90 ngày, N kỳ cuối), lịch sử hồ sơ cũ (duyệt/từ chối, 3/5 hồ sơ gần nhất), quá hạn POS/tiền mặt, `CREDIT_DOWNPAYMENT`.
-- Mô hình: Logistic Regression (baseline), Random Forest, MLP, XGBoost, LightGBM, Stacking (LogReg trên OOF của XGB + LGBM). Optuna tune LightGBM/XGBoost.
+- Mô hình: Logistic Regression (baseline), Random Forest, MLP, XGBoost, LightGBM; thí nghiệm chọn đặc trưng (bỏ cột gain = 0 của LGBM). Optuna tune LightGBM/XGBoost.
 - Đánh giá: 20% holdout tách trước mọi bước; 5-fold Stratified CV trên phần còn lại; AUC, Gini, KS, PR-AUC, F1/Precision/Recall, confusion matrix; chọn ngưỡng theo chi phí FP/FN.
 - Giải thích: gain importance, permutation importance (holdout), SHAP (TreeExplainer).
 - Ứng dụng: Streamlit – chọn/sửa hồ sơ → xác suất vỡ nợ (PD) → điểm 300–850 (**mô phỏng, không phải FICO**) → Duyệt / Xem xét / Từ chối → SHAP waterfall.
@@ -68,13 +68,13 @@ Mọi lệnh chạy từ thư mục gốc repo, trong env `home-credit`.
 # 1. Tạo đặc trưng                                       log: logs/features_v2.log
 python -m src.run_features
 
-# 2. Huấn luyện (chạy lâu: Optuna XGB 20 trial + 5-fold cho 5 mô hình + stacking + chọn đặc trưng)
+# 2. Huấn luyện (chạy lâu: Optuna XGB 20 trial + 5-fold cho 5 mô hình + chọn đặc trưng)
 #    LightGBM dùng lại tham số đã tune trong artifacts/v2/best_params.json.
 #    Có checkpoint: bị dừng giữa chừng thì chạy lại ĐÚNG lệnh này, mô hình đã xong sẽ được bỏ qua.
 powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
-#    tương đương: python -m src.train --stacking --fs --n-jobs 6
+#    tương đương: python -m src.train --fs --n-jobs 6
 #    chạy lại tất cả mô hình từ đầu: thêm --no-resume
-#    (kiểm tra code nhanh, không dùng số liệu: python -m src.train --stacking --fs --smoke)
+#    (kiểm tra code nhanh, không dùng số liệu: python -m src.train --fs --smoke)
 
 # 3. Notebook 04 → 05 → 06 (tạo scoring_config.json, calibrator) → 07 (SHAP, mẫu cho app)
 

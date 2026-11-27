@@ -2,10 +2,10 @@
 Huấn luyện + đánh giá toàn bộ mô hình trên bộ đặc trưng đã engineer.
 
 Chạy (một lệnh duy nhất, chạy lại y hệt để tiếp tục nếu bị dừng giữa chừng):
-    python -m src.train --stacking --fs
+    python -m src.train --fs
 Mặc định: LightGBM dùng lại tham số đã tune trong best_params.json (không tune lại),
 chỉ tune XGBoost với 20 trial Optuna. Kiểm tra code nhanh (không dùng số liệu):
-    python -m src.train --stacking --fs --smoke
+    python -m src.train --fs --smoke
 
 Thiết kế đánh giá (để không "tự lừa mình"):
 1. Tách 20% HOLDOUT (stratified) NGAY ĐẦU TIÊN, trước mọi quyết định. Danh sách ID
@@ -28,7 +28,7 @@ Checkpoint (chạy lại không mất công):
   --no-resume để chạy lại tất cả mô hình.
 - Optuna lưu study vào artifacts/<version>/optuna.db (SQLite): trial đã chạy không mất,
   chạy lại chỉ chạy nốt số trial còn thiếu. Muốn tune lại từ đầu: xoá optuna.db.
-- Stacking và thí nghiệm chọn đặc trưng đọc dự đoán / mô hình từ checkpoint.
+- Thí nghiệm chọn đặc trưng đọc mô hình LGBM từ checkpoint.
 """
 import argparse
 import hashlib
@@ -64,7 +64,6 @@ MISSING_THRESHOLD = 0.6
 MAX_TREES = 5000          # trần số cây khi tuning; early stopping sẽ dừng sớm hơn
 EARLY_STOP = 100
 BASE_MODELS = ('lgbm', 'xgb', 'logreg', 'rf', 'mlp')   # thứ tự chạy: mô hình quan trọng trước
-STACK_INPUTS = ('lgbm', 'xgb')
 DONE_FILE = '_DONE.json'
 
 
@@ -355,41 +354,6 @@ def run_model(name, model, X_tr, y_tr, X_ho, folds, ckpt, fp, log, extra_meta=No
     return ckpt.save(name, fp, oof, hold, final, meta)
 
 
-def logit(p):
-    p = np.clip(p, 1e-6, 1 - 1e-6)
-    return np.log(p / (1 - p))
-
-
-def run_stacking(results, y_tr, folds, ckpt, log):
-    """
-    Stacking rẻ: LogReg trên log-odds của dự đoán OOF (LGBM + XGB), đọc từ checkpoint.
-    OOF của meta: cross-validate lại trên ma trận OOF, cùng các fold.
-    Holdout: meta (fit trên toàn bộ OOF) áp lên dự đoán holdout của các mô hình cuối.
-    """
-    fp = fingerprint('stacking', [results[m]['meta']['fingerprint'] for m in STACK_INPUTS])
-    cached = ckpt.load('stacking', fp)
-    if cached is not None:
-        return cached
-    t = time.time()
-    Z_tr = np.column_stack([logit(results[m]['oof']) for m in STACK_INPUTS])
-    Z_ho = np.column_stack([logit(results[m]['holdout']) for m in STACK_INPUTS])
-    meta_model = LogisticRegression()
-    oof = np.zeros(len(y_tr))
-    per_fold = []
-    for tr, va in folds:
-        oof[va] = clone(meta_model).fit(Z_tr[tr], y_tr[tr]).predict_proba(Z_tr[va])[:, 1]
-        per_fold.append(fold_scores(y_tr[va], oof[va]))
-    meta_model.fit(Z_tr, y_tr)
-    hold = meta_model.predict_proba(Z_ho)[:, 1]
-    log.info('[stacking] OOF AUC=%.5f, coef=%s', roc_auc_score(y_tr, oof),
-             meta_model.coef_.round(3).tolist())
-    meta = {'model': 'stacking', 'inputs': list(STACK_INPUTS), 'fold_metrics': per_fold,
-            'coef': meta_model.coef_.ravel().tolist(), 'intercept': float(meta_model.intercept_[0]),
-            'cv_min': (time.time() - t) / 60, 'final_fit_min': 0.0,
-            'n_train': int(len(y_tr)), 'n_holdout': int(len(hold))}
-    return ckpt.save('stacking', fp, oof, hold, meta_model, meta)
-
-
 def gain_selected_features(lgbm_pipe, feature_names):
     """Cột có gain > 0 trong LGBM cuối (fit trên phần train, KHÔNG dùng holdout)."""
     booster = lgbm_pipe.named_steps['model'].booster_
@@ -431,7 +395,6 @@ def main():
     ap.add_argument('--n-trials-xgb', type=int, default=20)
     ap.add_argument('--n-jobs', type=int, default=6)
     ap.add_argument('--models', default=','.join(BASE_MODELS))
-    ap.add_argument('--stacking', action='store_true', help='LogReg trên OOF của LGBM + XGB')
     ap.add_argument('--fs', action='store_true', help='thí nghiệm bỏ đặc trưng gain = 0 của LGBM')
     ap.add_argument('--resume', action=argparse.BooleanOptionalAction, default=True,
                     help='bỏ qua mô hình đã có checkpoint (mặc định bật); --no-resume để chạy lại hết')
@@ -471,12 +434,6 @@ def main():
         fp = fingerprint(data_fp, name, model_params(models[name]))
         results[name] = run_model(name, models[name], X_tr, y_tr, X_ho, folds, ckpt, fp, log)
 
-    if args.stacking:
-        if set(STACK_INPUTS) <= set(results):
-            results['stacking'] = run_stacking(results, y_tr, folds, ckpt, log)
-        else:
-            log.warning('[stacking] cần %s trong --models -> bỏ qua', STACK_INPUTS)
-
     # ---- Thí nghiệm chọn đặc trưng rẻ: bỏ cột có gain = 0 trong LGBM cuối (đọc từ checkpoint)
     if args.fs and 'lgbm' in results:
         keep = gain_selected_features(joblib.load(results['lgbm']['model_path']), feature_names)
@@ -498,7 +455,7 @@ def main():
                   **{f'pred_{k}': v['holdout'] for k, v in base.items()}}
                  ).to_parquet(out / 'holdout_predictions.parquet', index=False)
     for name, r in results.items():
-        dst = out / 'models' / ('stacking_meta.joblib' if name == 'stacking' else f'{name}.joblib')
+        dst = out / 'models' / f'{name}.joblib'
         shutil.copy2(r['model_path'], dst)
         log.info('[holdout] %s AUC=%.5f', name, roc_auc_score(y_ho, r['holdout']))
 
