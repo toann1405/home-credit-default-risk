@@ -1,0 +1,21 @@
+\section{Tổng quan về dự án - Project Overview}
+
+\subsection{Lý do chọn đề tài}
+Trong lĩnh vực tài chính tiêu dùng, đánh giá khả năng trả nợ của khách hàng là một bài toán quan trọng vì ảnh hưởng trực tiếp đến rủi ro của tổ chức cho vay. Cuộc thi \textit{Home Credit Default Risk} trên Kaggle~\cite{kaggle_homecredit} được xây dựng từ chính bài toán thực tế này: dự đoán xác suất một khách hàng gặp khó khăn trong việc hoàn trả khoản vay dựa trên hồ sơ vay hiện tại, lịch sử tín dụng ở tổ chức khác và hành vi thanh toán trong quá khứ.
+
+Nhóm chọn đề tài vì đây là một bài toán dữ liệu có ý nghĩa ứng dụng cao, đồng thời phù hợp để thực hành quy trình khai phá dữ liệu \textit{end-to-end}. Bộ dữ liệu có cấu trúc quan hệ nhiều bảng, nhiều giá trị thiếu, giá trị bất thường và biến mục tiêu mất cân bằng rõ rệt (khoảng 8\% khách hàng vỡ nợ). Đây đều là những đặc điểm điển hình của dữ liệu tín dụng thực tế. Bài toán thuộc nhóm \textit{chấm điểm tín dụng} (credit scoring), trong đó mô hình không chỉ cần xếp hạng rủi ro tốt mà còn phải được đánh giá đúng cách, giải thích được và trình bày được dưới dạng một công cụ hỗ trợ quyết định.
+
+\subsection{Mục tiêu dự án}
+Báo cáo này trình bày toàn bộ quy trình theo tinh thần CRISP-DM~\cite{crispdm}: hiểu dữ liệu và EDA $\rightarrow$ tiền xử lý và xây dựng đặc trưng $\rightarrow$ mô hình hoá và tối ưu siêu tham số $\rightarrow$ đánh giá $\rightarrow$ giải thích mô hình $\rightarrow$ ứng dụng demo. Cụ thể, nhóm hướng đến các mục tiêu sau:
+\begin{itemize}
+    \item Tìm hiểu cấu trúc, ý nghĩa nghiệp vụ và mối liên kết giữa \textbf{năm} bảng dữ liệu được sử dụng (\code{application}, \code{bureau}, \code{installments_payments}, \code{previous_application}, \code{POS_CASH_balance});
+    \item Thực hiện EDA để nhận diện các xu hướng nổi bật, các nhóm khách hàng rủi ro cao, các vấn đề chất lượng dữ liệu (giá trị thiếu, giá trị bất thường, ngoại biên) và sự mất cân bằng lớp;
+    \item Chuyển các insight từ EDA thành đặc trưng tổng hợp ở cấp khách hàng, bảo đảm không rò rỉ nhãn;
+    \item Xây dựng và so sánh \textbf{năm} thuật toán (Logistic Regression, Random Forest, MLP, XGBoost, LightGBM) trong một quy trình đánh giá chống rò rỉ dữ liệu: tách tập \textit{holdout} trước mọi quyết định, tiền xử lý nằm trong \code{Pipeline}, tối ưu siêu tham số bằng cross-validation chỉ trên phần huấn luyện;
+    \item Đánh giá bằng nhiều chỉ số phù hợp với dữ liệu mất cân bằng (AUC, Gini, KS, PR-AUC, F1, Precision, Recall, ma trận nhầm lẫn), hiệu chỉnh xác suất và chọn ngưỡng có cơ sở;
+    \item Giải thích mô hình bằng gain importance, permutation importance và SHAP~\cite{lundberg2017shap};
+    \item Xây dựng ứng dụng demo bằng Streamlit~\cite{streamlit}: nhập/sửa hồ sơ $\rightarrow$ xác suất vỡ nợ $\rightarrow$ điểm tín dụng mô phỏng $\rightarrow$ quyết định $\rightarrow$ giải thích SHAP.
+\end{itemize}
+
+\subsection{Phạm vi và nguyên tắc trình bày}
+Báo cáo chỉ sử dụng tập \code{application_train} có nhãn để huấn luyện và đánh giá; mọi con số kết quả đều được đọc từ các file artifact do mã nguồn sinh ra (ví dụ \code{metrics_summary.json}, \code{timings.json}), không ước lượng. Những chỗ còn chờ kết quả huấn luyện được đánh dấu \todo{...} màu đỏ. Thang điểm 300--850 trong báo cáo là thang \textbf{mô phỏng} kiểu scorecard, \textbf{không phải} điểm FICO.

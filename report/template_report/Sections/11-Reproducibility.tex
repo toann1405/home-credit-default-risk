@@ -1,0 +1,36 @@
+\section{Mã nguồn và khả năng tái lập kết quả - Source Code \& Reproducibility}
+
+Toàn bộ mã nguồn được lưu trên GitHub tại \url{https://github.com/toann1405/home-credit-default-risk}. Cấu trúc thư mục chính:
+
+{\footnotesize
+\begin{verbatim}
+app/streamlit_app.py        Ứng dụng demo
+data/raw/                   CSV gốc từ Kaggle (không commit)
+data/processed/             Parquet đặc trưng (không commit)
+notebooks/01-03             EDA
+notebooks/04                Trình bày + kiểm tra đặc trưng
+notebooks/05                Thiết kế CV/holdout, tuning, kết quả
+notebooks/06                Đa chỉ số, ROC/PR/KS, hiệu chỉnh, ngưỡng chi phí, thang điểm
+notebooks/07                Gain/split, permutation, SHAP, mẫu cho app
+scripts/run_training.ps1    Chạy huấn luyện nền (Windows)
+src/config.py               Cấu hình đường dẫn một chỗ, RANDOM_STATE = 42
+src/build_features.py       Tạo đặc trưng
+src/run_features.py         Job tạo parquet (có log)
+src/pipelines.py            Pipeline tiền xử lý chống rò rỉ
+src/metrics.py              AUC, Gini, KS, PR-AUC, F1, ngưỡng
+src/scoring.py              PD -> điểm 300-850 (mô phỏng)
+src/train.py                Holdout, tuning, 5-fold OOF, fit cuối, checkpoint
+\end{verbatim}
+}
+
+Môi trường: Python 3.10 (conda env \code{home-credit}) với các phiên bản ghim trong \code{requirements.txt} (pandas 2.3.3, scikit-learn 1.7.2, LightGBM 4.6.0, XGBoost 3.2.0, Optuna 4.8.0, SHAP 0.49.1, Streamlit 1.56.0). Mọi bước dùng \code{random_state = 42}. Các lệnh chạy lại toàn bộ (từ thư mục gốc repo):
+{\footnotesize
+\begin{verbatim}
+python -m src.run_features                 # tạo đặc trưng -> data/processed/
+python -m src.train --fs --n-jobs 6        # huấn luyện, có checkpoint
+# notebook 04 -> 05 -> 06 -> 07
+python -m streamlit run app/streamlit_app.py
+\end{verbatim}
+}
+
+Mỗi bước nặng ghi log có dấu thời gian vào \code{logs/}; mọi kết quả trung gian và cuối được lưu thành file trong \code{artifacts/v2/} (mô hình, dự đoán OOF/holdout, chỉ số, thời gian, lịch sử tuning). Nhờ đó có thể truy vết từ dữ liệu gốc $\rightarrow$ EDA $\rightarrow$ đặc trưng $\rightarrow$ mô hình $\rightarrow$ đánh giá $\rightarrow$ ứng dụng, và mọi con số trong báo cáo đều kiểm chứng được từ artifact.

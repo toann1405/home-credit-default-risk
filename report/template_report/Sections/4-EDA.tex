@@ -1,0 +1,162 @@
+\section{Phân tích khám phá dữ liệu - Exploratory Data Analysis}
+
+Phần EDA được thực hiện trong ba notebook \code{01_eda_application.ipynb}, \code{02_eda_bureau.ipynb} và \code{03_eda_installments.ipynb}. Mục đích của EDA là \textbf{hiểu bài toán và dữ liệu}, không phải tạo dữ liệu đầu vào cho mô hình: các phép biến đổi trong notebook EDA (ví dụ điền 0 cho một số cột để trực quan hoá, gom nhóm \code{CREDIT_TYPE}) chỉ phục vụ phân tích. Dữ liệu đưa vào mô hình được sinh lại hoàn toàn bởi \code{src/build_features.py} (Mục~\ref{sec:fe}) và tiền xử lý trong \code{Pipeline} (Mục~\ref{sec:prep}). Vì vậy một số tên biến trong EDA (ví dụ \code{INS_RATE_LATE}, \code{BUREAU_DEBT_RATIO}) khác với tên đặc trưng trong pipeline (tương ứng \code{INSTAL_IS_LATE_MEAN}, \code{BUREAU_TOTAL_DEBT_RATIO}).
+
+\subsection{Bảng application\_train}
+Bảng \code{application_train} là bảng trung tâm của bộ dữ liệu, chứa thông tin hồ sơ vay hiện tại của khách hàng và biến mục tiêu \code{TARGET}. Trong notebook \code{01_eda_application.ipynb}, nhóm thực hiện EDA theo hướng chia các biến thành các nhóm có ý nghĩa nghiệp vụ, từ đó quan sát phân phối dữ liệu, so sánh sự khác biệt giữa hai lớp và rút ra các đặc trưng quan trọng phục vụ giai đoạn mô hình hoá.
+
+Xét về quy mô, bảng gồm 307{,}511 dòng và 122 biến (65 biến \code{float64}, 41 biến \code{int64}, 16 biến dạng chuỗi), gồm nhiều nhóm đặc trưng như nhân khẩu học, cấu trúc gia đình, nghề nghiệp, thu nhập, chi tiết khoản vay, tín hiệu hành vi và bộ điểm tín dụng từ bên thứ ba. Đây là tập dữ liệu điển hình cho bài toán tín dụng dạng bảng: số chiều lớn, nhiều giá trị thiếu, có cả biến phân loại và biến số, đồng thời biến mục tiêu mất cân bằng rõ rệt.
+
+\subsubsection{Tổng quan dữ liệu và chất lượng dữ liệu}
+Biến \code{TARGET} có 282{,}686 khách hàng trả nợ bình thường và 24{,}825 khách hàng vỡ nợ, tức tỉ lệ vỡ nợ khoảng 8,1\% và tỉ lệ mất cân bằng xấp xỉ 11,4:1 (Hình~\ref{fig:target}). Nếu chỉ tối ưu theo độ chính xác (accuracy) thì mô hình luôn dự đoán ``không vỡ nợ'' cũng đạt khoảng 91,9\%, nên các bước đánh giá về sau phải dùng các chỉ số như AUC, PR-AUC hoặc Recall của lớp thiểu số, và cần cơ chế cân bằng trọng số lớp khi huấn luyện.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.55\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_target_dist.png}\caption{Phân phối biến mục tiêu TARGET trong bảng application\_train; dữ liệu cho thấy hiện tượng mất cân bằng lớp rõ rệt (nguồn: \code{01_eda_application.ipynb}).}\label{fig:target}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.43\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_age_gender.png}\caption{Tỉ lệ vỡ nợ theo nhóm tuổi và giới tính trong bảng application\_train.}\label{fig:agegender}\end{subfigure}
+\caption{Phân phối TARGET và rủi ro theo tuổi/giới tính (nguồn: \code{01_eda_application.ipynb}).}
+\label{fig:app1}
+\end{figure}
+
+Bên cạnh đó, nhiều biến có tỉ lệ thiếu cao. Các biến thuộc nhóm thông tin bên ngoài như \code{EXT_SOURCE_1} hoặc nhiều biến mô tả toà nhà/nơi ở (họ \code{*_AVG}, \code{*_MODE}, \code{*_MEDI}) bị thiếu đáng kể, cho thấy dữ liệu thực tế có tính không hoàn chỉnh và cần được xử lý cẩn thận trong pipeline tiền xử lý (Mục~\ref{sec:prep}).
+
+Một điểm chất lượng dữ liệu quan trọng là biến \code{DAYS_EMPLOYED} xuất hiện giá trị bất thường 365243 ở 55{,}374 dòng (khoảng 18\% dữ liệu). Đây không phải số ngày làm việc thực tế mà là một \textit{sentinel value} (giá trị giữ chỗ). Vì vậy giá trị này được thay bằng \code{NaN}, đồng thời các biến thời gian được chuyển sang dạng dễ diễn giải hơn như \code{AGE} và \code{YEARS_EMPLOYED}. Sau bước này, tuổi khách hàng dao động từ khoảng 20,5 đến 69,1 tuổi, phù hợp cho phân tích. Để giảm nhiễu và tăng khả năng diễn giải, nhóm tạo thêm các biến nhóm như \code{AGE_GROUP}, \code{YEARS_EMPLOYED_GROUP} và \code{TOTAL_ADDRESS_MISMATCH}. Kết quả cho thấy khách hàng tập trung mạnh ở nhóm tuổi 30--50, trong khi phần lớn người vay có thâm niên làm việc từ 1--10 năm.
+
+\subsubsection{Nhóm nhân khẩu học và gia đình}
+Trong nhóm biến nhân khẩu học, nhóm tập trung vào \code{CODE_GENDER}, \code{AGE_GROUP}, \code{NAME_FAMILY_STATUS}, \code{CNT_CHILDREN} và \code{REGION_RATING_CLIENT}. Kết quả phân tích cho thấy nam giới trẻ trong độ tuổi 20--30 có tỉ lệ vỡ nợ cao nhất, vào khoảng 10--12\%, và mức rủi ro này giảm dần theo tuổi; ở mọi nhóm tuổi, nữ giới có xu hướng rủi ro thấp hơn nam giới (Hình~\ref{fig:agegender}). Khách hàng độc thân hoặc ly thân cũng có rủi ro cao hơn nhóm đã kết hôn, và khách hàng sống ở khu vực có mức đánh giá thấp nhất (\code{REGION_RATING_CLIENT = 3}) có tỉ lệ vỡ nợ cao hơn đáng kể.
+
+
+Những kết quả này gợi ý rằng các biến nhân khẩu học tuy không phải yếu tố quyết định duy nhất nhưng mang giá trị phân tách rủi ro khá tốt khi kết hợp với các nhóm đặc trưng khác. Việc chuyển \code{DAYS_BIRTH} thành \code{AGE} rồi gom thành \code{AGE_GROUP} giúp xu hướng rủi ro theo độ tuổi rõ ràng hơn nhiều so với giữ nguyên biến gốc.
+
+\subsubsection{Nhóm kinh tế xã hội: thu nhập, tài sản và nghề nghiệp}
+Nhóm này gồm các biến về thu nhập, tài sản và nghề nghiệp như \code{AMT_INCOME_TOTAL}, \code{NAME_INCOME_TYPE}, \code{FLAG_OWN_CAR}, \code{FLAG_OWN_REALTY}, \code{OWN_CAR_AGE}, \code{OCCUPATION_TYPE} và \code{YEARS_EMPLOYED_GROUP}. EDA cho thấy nhóm thu nhập thấp và không sở hữu nhà hoặc xe có xu hướng rủi ro cao hơn; các nhóm thất nghiệp, nghỉ thai sản hoặc lao động phổ thông là những phân khúc có tỉ lệ vỡ nợ nổi bật nhất. Ngược lại, nhóm có thâm niên làm việc trên 10 năm có mức rủi ro thấp hơn đáng kể (Hình~\ref{fig:income}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{Images/eda/eda_income_assets.png}
+\caption{Một số biểu đồ EDA cho nhóm biến thu nhập, tài sản và nghề nghiệp.}
+\label{fig:income}
+\end{figure}
+
+Về mặt nghiệp vụ, khi khách hàng có thu nhập thấp, thiếu tài sản tích luỹ và nghề nghiệp kém ổn định, khả năng chống chịu trước các cú sốc tài chính sẽ yếu hơn. Đây là cơ sở để xây dựng các biến tỉ lệ tài chính tương đối ở Mục~\ref{sec:fe}.
+
+\subsubsection{Nhóm điểm tín dụng từ bên thứ ba}
+Bộ ba \code{EXT_SOURCE_1}, \code{EXT_SOURCE_2} và \code{EXT_SOURCE_3} là các điểm tín dụng chuẩn hoá do nguồn bên ngoài cung cấp. EDA cho thấy đây là nhóm có sức mạnh phân tách vượt trội: khách hàng có điểm \code{EXT_SOURCE} thấp có xác suất vỡ nợ cao hơn rõ rệt, cả ba biến đều nghịch biến với rủi ro (Hình~\ref{fig:ext}). Đồng thời, ma trận tương quan giữa ba biến (Hình~\ref{fig:extcorr}) cho thấy chúng không trùng lặp hoàn toàn về thông tin, nên việc dùng đồng thời cả ba biến và các biến tổng hợp (trung bình, min, max, phương sai, tích) là hợp lý.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.68\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_ext_source_dist.png}\caption{So sánh phân phối các biến EXT\_SOURCE giữa hai nhóm khách hàng theo TARGET.}\label{fig:ext}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.30\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_ext_source_corr.png}\caption{Tương quan giữa các biến EXT\_SOURCE; các biến có tính bổ trợ thay vì trùng lặp hoàn toàn.}\label{fig:extcorr}\end{subfigure}
+\caption{Nhóm điểm tín dụng bên thứ ba EXT\_SOURCE.}
+\label{fig:extgroup}
+\end{figure}
+
+
+\subsubsection{Tổng hợp insight chính từ bảng application\_train}
+\begin{itemize}
+    \item Rủi ro vỡ nợ không phân bố đồng đều; nổi bật nhất là nhóm nam giới trẻ, độc thân và sống tại khu vực có mức đánh giá thấp.
+    \item Thu nhập thấp, thiếu tài sản và nghề nghiệp kém ổn định gắn với xác suất vỡ nợ cao hơn.
+    \item Giá trị giữ chỗ \code{DAYS_EMPLOYED = 365243} phải được xử lý, nếu không sẽ làm sai lệch cả EDA lẫn mô hình.
+    \item Bộ ba \code{EXT_SOURCE_1/2/3} là nhóm đặc trưng mạnh nhất của bảng, có tính bổ trợ cho nhau.
+    \item Các xu hướng quan sát được là cơ sở để tạo các biến tỉ lệ như \code{CREDIT_INCOME_PERCENT}, \code{ANNUITY_INCOME_PERCENT}, \code{PAYMENT_RATE}, \code{CREDIT_TERM}, \code{GOODS_PRICE_CREDIT_RATIO}, giúp mô hình nhìn thấy áp lực tài chính \textit{tương đối} thay vì chỉ giá trị tuyệt đối; và các biến cờ như \code{TOTAL_ADDRESS_MISMATCH} phản ánh sự bất nhất trong hồ sơ.
+    \item Tín hiệu phi tuyến và tương tác mạnh (ví dụ tuổi $\times$ giới tính) gợi ý rằng các mô hình cây tăng cường sẽ có lợi thế; Logistic Regression vẫn cần làm đường cơ sở dễ diễn giải.
+\end{itemize}
+
+\subsection{Bảng installments\_payments}
+\subsubsection{Tổng quan về đặc thù dữ liệu}
+Bảng \code{installments_payments} ghi nhận lịch sử thanh toán trả góp của khách hàng tại Home Credit, cung cấp góc nhìn trực tiếp về tính kỷ luật tài chính trong quá khứ. Về cấu trúc, đây là quan hệ 1--N--N: một khách hàng \code{SK_ID_CURR} có thể có nhiều khoản vay trước đó \code{SK_ID_PREV}, và mỗi khoản vay gồm nhiều kỳ thanh toán. Vì vậy nhóm phân tích theo hai tầng: \textit{installment-level} (từng kỳ: trả đúng, trả trễ, trả thiếu, đổi lịch) và \textit{client-level} (tổng hợp về cấp khách hàng để ghép với \code{TARGET}).
+
+\subsubsection{Trích xuất đặc trưng phục vụ EDA}
+Trước khi phân tích với \code{TARGET}, nhóm xây dựng các biến chênh lệch giữa số tiền phải trả và đã trả (phát hiện trả thiếu/trả dư), độ lệch giữa ngày trả thực tế và ngày đến hạn (phát hiện trả trễ/trả sớm), các biến cờ trả trễ và trả thiếu, rồi tổng hợp theo \code{SK_ID_CURR}. Từ đó hình thành bốn nhóm tín hiệu: \textbf{khối lượng giao dịch} (tổng số kỳ), \textbf{hành vi trễ hạn} (tỉ lệ trả trễ, số ngày trễ lớn nhất), \textbf{hành vi trả thiếu} (số lần, tỉ lệ, tổng tiền trả thiếu) và \textbf{độ ổn định lịch trả nợ} (\code{NUM_INSTALMENT_VERSION} lớn nhất).
+
+\subsubsection{Các insight chính}
+
+Phân phối ở cấp kỳ trả góp (xem \code{03_eda_installments.ipynb}) có đuôi lệch rõ ở cả phía trả trễ lẫn trả thiếu, cho thấy tồn tại một nhóm khách hàng có hành vi thanh toán kém ổn định.
+
+\textbf{Hành vi trễ hạn phân tách rủi ro khá rõ.} Tỉ lệ trả trễ trung bình ở nhóm \code{TARGET = 0} là 0,0734, trong khi ở nhóm \code{TARGET = 1} tăng lên 0,1030; trung vị số ngày trễ lớn nhất cũng tăng từ 1 ngày lên 3 ngày (Hình~\ref{fig:instlate}). Không chỉ tần suất mà mức độ trễ của nhóm rủi ro cũng nghiêm trọng hơn.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_inst_late.png}\caption{So sánh các chỉ báo trễ hạn giữa hai nhóm TARGET: phân phối tỉ lệ trả trễ và boxplot số ngày trễ lớn nhất.}\label{fig:instlate}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_inst_underpay.png}\caption{Phân tích hành vi trả thiếu: tỉ lệ vỡ nợ giữa nhóm chưa từng/đã từng trả thiếu và boxplot tổng tiền trả thiếu theo TARGET.}\label{fig:instunder}\end{subfigure}
+\caption{Tín hiệu trễ hạn và trả thiếu trong installments\_payments (nguồn: \code{03_eda_installments.ipynb}).}
+\label{fig:instgroup}
+\end{figure}
+
+\textbf{Trả thiếu là một ``cờ đỏ''.} Nhóm chưa từng trả thiếu có tỉ lệ vỡ nợ khoảng 7,09\%, trong khi nhóm đã từng trả thiếu có tỉ lệ khoảng 9,64\%, tức cao hơn khoảng 1,4 lần (Hình~\ref{fig:instunder}).
+
+
+\textbf{Chỉ báo ngữ cảnh.} Khách hàng có nhiều kỳ trả góp hơn thường rủi ro thấp hơn vì có lịch sử tín dụng nội bộ dày hơn. Riêng biến thay đổi lịch trả, nhóm không đổi lịch (version = 1) lại có tỉ lệ vỡ nợ cao nhất (khoảng 8,69\%), còn nhóm thay đổi nhiều lần (version $\geq 3$) thấp hơn (khoảng 7,90\%) (Hình~\ref{fig:instversion}). Vì vậy biến này không thể diễn giải đơn giản theo hướng ``đổi lịch càng nhiều càng rủi ro'' mà cần kết hợp với các tín hiệu khác.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{Images/eda/eda_inst_volume_version.png}
+\caption{Khối lượng và độ ổn định lịch trả nợ: phân phối tổng số kỳ trả góp theo TARGET và tỉ lệ vỡ nợ theo nhóm version lớn nhất.}
+\label{fig:instversion}
+\end{figure}
+
+\textbf{Kết luận cho bảng installments\_payments:} trả thiếu và trễ hạn là hai tín hiệu rủi ro mạnh nhất; lịch sử thanh toán dày và ổn định là tín hiệu tích cực; biến đổi lịch cần diễn giải thận trọng. EDA này cũng gợi ý một hướng mở rộng: hành vi \textbf{gần đây} có thể quan trọng hơn trung bình cả lịch sử, dẫn tới các đặc trưng theo cửa sổ thời gian ở Mục~\ref{sec:fe}.
+
+\subsection{Bảng bureau}
+\subsubsection{Tổng quan về đặc thù dữ liệu}
+Bảng \code{bureau} phản ánh lịch sử tín dụng của khách hàng tại các tổ chức tài chính khác, đóng vai trò nguồn thông tin ``bên ngoài'' để nhận diện nợ chồng chéo, nợ quá hạn và áp lực tài chính còn tồn đọng. Đây là quan hệ 1--N: một \code{SK_ID_CURR} có thể có nhiều khoản vay bên ngoài \code{SK_ID_BUREAU}. Tương tự bảng trước, nhóm phân tích ở cấp khoản vay rồi tổng hợp lên cấp khách hàng.
+
+\subsubsection{Trích xuất đặc trưng phục vụ EDA}
+Trong notebook EDA, một số cột số (\code{AMT_CREDIT_MAX_OVERDUE}, \code{AMT_CREDIT_SUM_LIMIT}, \code{AMT_ANNUITY}, \code{AMT_CREDIT_SUM_DEBT}, \code{AMT_CREDIT_SUM}) được điền 0 vì thiếu thường đồng nghĩa với không có dư nợ/hạn mức/quá hạn; các biến ngày âm được đổi sang tháng; \code{CREDIT_TYPE} được gom nhóm hiếm vào nhãn \textit{Others}. Bốn nhóm tín hiệu được xây dựng: \textbf{tần suất và trạng thái vay} (số khoản, số khoản Active/Closed, tỉ lệ Active), \textbf{cờ đỏ trễ hạn} (tổng ngày quá hạn, số tiền quá hạn lớn nhất, số lần gia hạn, cờ từng quá hạn), \textbf{gánh nặng nợ} trên các khoản Active (tổng dư nợ chia tổng hạn mức) và \textbf{mức độ gần đây} (khoản vay bên ngoài gần nhất cách bao nhiêu tháng).
+
+\subsubsection{Các insight chính}
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.6\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_bureau_status.png}\caption{Mối liên hệ giữa tần suất/trạng thái vay bên ngoài với TARGET.}\label{fig:burstatus}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.38\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_bureau_recency.png}\caption{Ảnh hưởng của mức độ gần đây của khoản vay bên ngoài đến rủi ro vỡ nợ.}\label{fig:burrecent}\end{subfigure}
+\caption{Trạng thái và mức độ gần đây của khoản vay bên ngoài.}
+\label{fig:burgroup2}
+\end{figure}
+
+Thứ nhất, khách hàng còn khoản vay bên ngoài đang hoạt động thường có rủi ro cao hơn nhóm chỉ còn khoản đã đóng (Hình~\ref{fig:burstatus}). Thứ hai, \textbf{lịch sử trễ hạn là cờ đỏ rất mạnh}: nhóm từng quá hạn có tỉ lệ vỡ nợ xấp xỉ 15,90\%, trong khi nhóm không ghi nhận quá hạn chỉ khoảng 7,62\%, tức cao hơn khoảng 2,1 lần (Hình~\ref{fig:buroverdue}).
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.49\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_bureau_overdue.png}\caption{Tác động của lịch sử trễ hạn trong bureau đến rủi ro vỡ nợ.}\label{fig:buroverdue}\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\linewidth}\centering\includegraphics[width=\linewidth]{Images/eda/eda_bureau_debt.png}\caption{Mối quan hệ giữa gánh nặng nợ tồn đọng và tỉ lệ vỡ nợ.}\label{fig:burdebt}\end{subfigure}
+\caption{Lịch sử quá hạn và gánh nặng nợ trong bureau (nguồn: \code{02_eda_bureau.ipynb}).}
+\label{fig:burgroup}
+\end{figure}
+
+Thứ ba, \textbf{gánh nặng nợ tồn đọng có quan hệ cùng chiều với xác suất vỡ nợ}: tỉ lệ vỡ nợ tăng dần theo nhóm tỉ lệ dư nợ/hạn mức trên các khoản Active, từ 5,72\% (không có nợ Active) lên 15,16\% (tỉ lệ $>100\%$), tăng rõ khi vượt các ngưỡng 80\% và 100\% (Hình~\ref{fig:burdebt}).
+
+
+Thứ tư, \textbf{mức độ gần đây của hoạt động vay} cũng là chỉ báo rủi ro: khách hàng có khoản vay bên ngoài mới mở trong vòng dưới 3 tháng (dấu hiệu \textit{credit-hungry}) có tỉ lệ vỡ nợ nổi bật hơn các nhóm có lịch sử vay xa hơn (Hình~\ref{fig:burrecent}).
+
+
+\textbf{Kết luận cho bảng bureau:} lịch sử quá hạn bên ngoài, áp lực nợ đang hoạt động, hành vi vay dồn dập trong thời gian ngắn và số lượng khoản vay Active là các tín hiệu cần đưa vào mô hình. Chúng được hiện thực trong \code{aggregate_bureau()} dưới dạng \code{BUREAU_HAS_OVERDUE_MAX}, \code{BUREAU_DEBT_RATIO_MEAN/MAX}, \code{BUREAU_TOTAL_DEBT_RATIO}, \code{BUREAU_NEW_LOAN_UNDER_3M_SUM}, \code{BUREAU_ACTIVE_COUNT}, v.v.
+
+\subsection{Giá trị bất thường và ngoại biên}
+\label{sec:outlier}
+Phân tích ngoại biên được tổng hợp từ thống kê mô tả trong \code{01_eda_application.ipynb} và từ việc rà soát mã đặc trưng:
+\begin{itemize}
+    \item \textbf{Giá trị giữ chỗ (sentinel).} \code{DAYS_EMPLOYED = 365243} (khoảng 1000 năm) xuất hiện ở 55{,}374 hồ sơ; giá trị trung bình của biến trước khi xử lý là khoảng 63{,}815 ngày, vô nghĩa về nghiệp vụ. Cùng giá trị 365243 cũng xuất hiện ở các cột ngày của \code{previous_application} (\code{DAYS_FIRST_DRAWING}, \code{DAYS_FIRST_DUE}, \code{DAYS_LAST_DUE_1ST_VERSION}, \code{DAYS_LAST_DUE}, \code{DAYS_TERMINATION}). Tất cả được thay bằng \code{NaN} thay vì giữ lại hay xoá dòng, vì đây là dữ liệu \textit{không xác định} chứ không phải giá trị cực trị thật.
+    \item \textbf{Ngoại biên thật ở biến tiền.} \code{AMT_INCOME_TOTAL} có trung vị 147{,}150 và phân vị 75\% là 202{,}500, nhưng giá trị lớn nhất là $1{,}17 \times 10^{8}$; \code{CNT_CHILDREN} lớn nhất là 19. Nhóm \textbf{không cắt bỏ} các dòng này: (i) đây có thể là hồ sơ thật và xoá dòng sẽ làm lệch phân phối của tập holdout; (ii) các mô hình cây chỉ dùng thứ tự giá trị nên ít nhạy với ngoại biên; (iii) với LogReg/MLP, điền khuyết bằng trung vị (bền hơn trung bình) và các biến tỉ lệ (ví dụ \code{CREDIT_INCOME_PERCENT}) làm giảm ảnh hưởng của thang đo tuyệt đối. Trong EDA, việc giới hạn trục ở phân vị 99\% chỉ để biểu đồ dễ đọc.
+    \item \textbf{Giá trị vô hạn do phép chia.} Các tỉ lệ có mẫu số bằng 0 có thể sinh $\pm\infty$. Mã đặc trưng dùng hàm \code{_safe_div} (mẫu số 0 $\rightarrow$ \code{NaN}) hoặc cộng $10^{-5}$ ở mẫu số, và bước \code{CleanNumeric} trong mọi Pipeline thay $\pm\infty$ còn sót bằng \code{NaN}.
+\end{itemize}
+
+\subsection{Khảo sát nhanh các bảng bổ sung}
+Notebook \code{04_feature_engineering.ipynb} mô tả nhanh một số đặc trưng mới từ \code{previous_application} và cửa sổ thời gian của \code{installments_payments} (chỉ mô tả, không dùng để chọn đặc trưng). Bảng~\ref{tab:neweda} cho thấy tỉ lệ vỡ nợ tăng đơn điệu theo số lần bị Home Credit từ chối trước đây và theo tỉ lệ kỳ trả trễ trong 365 ngày gần nhất. Tỉ lệ thiếu của \code{INSTAL_L365D_IS_LATE_MEAN} là 29,3\% (khách không có kỳ trả góp nào trong 365 ngày gần nhất), của \code{PREV_REFUSED_COUNT} là 5,4\%.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrr@{\hspace{1.5cm}}lrr}
+\toprule
+\multicolumn{3}{c}{\code{PREV_REFUSED_COUNT}} & \multicolumn{3}{c}{\code{INSTAL_L365D_IS_LATE_MEAN}} \\
+Nhóm & Tỉ lệ vỡ nợ & Số KH & Nhóm & Tỉ lệ vỡ nợ & Số KH \\
+\midrule
+0 & 7,07\% & 190{,}763 & 0 & 6,70\% & 155{,}329 \\
+1 & 8,83\% & 46{,}534 & (0, 10\%] & 10,41\% & 23{,}906 \\
+2--3 & 10,65\% & 34{,}598 & (10, 30\%] & 12,01\% & 26{,}434 \\
+$>3$ & 13,34\% & 19{,}162 & $>30\%$ & 14,34\% & 11{,}839 \\
+\bottomrule
+\end{tabular}
+\caption{Tỉ lệ vỡ nợ theo số lần bị từ chối trước đây và theo tỉ lệ kỳ trả trễ trong 365 ngày gần nhất (nguồn: \code{04_feature_engineering.ipynb}, toàn bộ 307{,}511 dòng).}
+\label{tab:neweda}
+\end{table}

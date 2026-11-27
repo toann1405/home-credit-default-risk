@@ -1,0 +1,52 @@
+\section{Giải thích mô hình - Explainability}
+\label{sec:xai}
+Notebook \code{07_explainability.ipynb} phân tích mô hình LightGBM cuối (nạp từ \code{models/lgbm.joblib}, không huấn luyện lại) theo ba góc nhìn bổ sung cho nhau.
+
+\subsection{Gain importance và split importance}
+\textbf{Gain} là tổng mức giảm hàm mất mát khi chia nhánh theo một đặc trưng; \textbf{split} là số lần đặc trưng được dùng để chia. Báo cáo dùng gain làm chỉ số chính vì split thiên vị các biến có nhiều giá trị khác nhau. Cả hai được tính trên mô hình fit bằng dữ liệu huấn luyện, nên phản ánh việc mô hình \textit{dùng} đặc trưng, không phải mức hữu ích trên dữ liệu mới.
+
+\begin{figure}[H]
+\centering
+\figplaceholder[3.6cm]{Top 20 đặc trưng theo gain và theo split.\\ Nguồn: \code{07_explainability.ipynb}, mục 1 (\code{figures/gain_vs_split.png}).}
+\caption{Gain importance và split importance của LightGBM. \todo{chèn hình}}
+\label{fig:gain}
+\end{figure}
+Số đặc trưng có gain $=0$: \tbd{}. \todo{Nhận xét top đặc trưng theo gain}.
+
+\subsection{Permutation importance trên holdout}
+Permutation importance~\cite{breiman2001rf,sklearn_permutation} xáo trộn giá trị một cột rồi đo AUC giảm bao nhiêu. Cách này không phụ thuộc loại mô hình và được đo trên \textbf{holdout} (dữ liệu mô hình chưa thấy). Để giữ thời gian chạy hợp lý trên laptop, nhóm lấy mẫu 20{,}000 dòng holdout và lặp 3 lần cho mỗi cột; cả Pipeline (tiền xử lý + mô hình) được truyền vào nên việc xáo trộn diễn ra trên dữ liệu gốc.
+
+\begin{figure}[H]
+\centering
+\figplaceholder[3.6cm]{Top 20 đặc trưng theo mức giảm AUC khi xáo trộn (kèm độ lệch chuẩn).\\ Nguồn: \code{07_explainability.ipynb}, mục 2 (\code{figures/permutation_holdout.png}).}
+\caption{Permutation importance trên holdout. \todo{chèn hình}}
+\label{fig:perm}
+\end{figure}
+
+\subsection{SHAP}
+SHAP~\cite{lundberg2017shap} phân rã mỗi dự đoán thành tổng đóng góp của từng đặc trưng dựa trên giá trị Shapley; với mô hình cây, \code{shap.TreeExplainer}~\cite{lundberg2020trees} tính chính xác và nhanh. Giá trị SHAP ở thang \textbf{log-odds của mô hình} (chưa hiệu chỉnh), dùng để so sánh mức đóng góp chứ không đọc trực tiếp như xác suất. SHAP mô tả hành vi của mô hình, \textbf{không} phải quan hệ nhân quả.
+
+\begin{figure}[H]
+\centering
+\figplaceholder[3.6cm]{SHAP beeswarm (top 20) trên 3.000 dòng holdout.\\ Nguồn: \code{07_explainability.ipynb}, mục 3 (\code{figures/shap_beeswarm.png}).}
+\caption{SHAP toàn cục. \todo{chèn hình}}
+\label{fig:beeswarm}
+\end{figure}
+\todo{Nhận xét SHAP toàn cục: chiều ảnh hưởng của các đặc trưng hàng đầu, ví dụ nhóm \code{EXT_SOURCE_*}, đặc trưng hành vi trả nợ gần đây, \code{CREDIT_TERM}, \code{CREDIT_DOWNPAYMENT}; đối chiếu với insight EDA ở Mục 3}.
+
+Để phân tích cả trường hợp đúng lẫn sai, notebook vẽ SHAP waterfall cho bốn khách hàng tiêu biểu trong 3.000 dòng mẫu: (1) vỡ nợ bị bắt đúng (điểm cao nhất), (2) vỡ nợ bị bỏ sót (điểm thấp nhất), (3) khách tốt có điểm thấp nhất, (4) khách tốt bị báo động nhầm (điểm cao nhất).
+
+\begin{figure}[H]
+\centering
+\figplaceholder[3.6cm]{Bốn SHAP waterfall (\code{figures/shap_waterfall_0..3.png}).\\ Nguồn: \code{07_explainability.ipynb}, mục 4.}
+\caption{SHAP cho từng khách hàng tiêu biểu. \todo{chèn hình}}
+\label{fig:waterfall}
+\end{figure}
+\todo{Nhận xét: vì sao mô hình bỏ sót trường hợp (2) và báo động nhầm trường hợp (4)}.
+
+\subsection{Vì sao ba cách xếp hạng khác nhau?}
+\begin{itemize}
+    \item Gain đo việc mô hình \textit{dùng} đặc trưng khi huấn luyện; permutation đo mức \textit{mất} khi bỏ thông tin của đặc trưng trên dữ liệu mới; SHAP chia phần đóng góp cho từng dự đoán.
+    \item Với các đặc trưng \textbf{tương quan} (ví dụ \code{EXT_SOURCE_1/2/3} và các biến dẫn xuất \code{EXT_SOURCE_MEAN/MIN/MAX}, các tương tác), mô hình có thể dùng bản này hay bản kia nên gain/SHAP bị \textit{chia} giữa các bản sao; khi xáo trộn một cột, các cột tương quan còn lại ``bù'' thông tin nên AUC giảm ít, khiến permutation đánh giá thấp cả nhóm.
+    \item Vì vậy không kết luận ``biến X vô dụng'' chỉ từ một bảng importance. Notebook in ma trận tương quan của nhóm \code{EXT*} trên holdout và bảng thứ hạng của chúng theo cả ba cách để minh hoạ: \todo{tóm tắt bảng này}.
+\end{itemize}

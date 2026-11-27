@@ -1,0 +1,58 @@
+\documentclass[a4paper]{article}
+\usepackage{hcmut}
+
+% ---- Gói bổ sung cho báo cáo này (không sửa cấu trúc template) ----
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{url}
+\usetikzlibrary{positioning}
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{0.3em}
+
+% Tên biến/cột/file trong mã nguồn (giữ nguyên dấu gạch dưới)
+\ExplSyntaxOn
+\tl_new:N \l__hc_code_tl
+\DeclareRobustCommand{\code}[1]{
+  \tl_set:Nx \l__hc_code_tl {\detokenize{#1}}
+  \exp_args:NNo \tl_replace_all:Nnn \l__hc_code_tl {\c_underscore_str} {\textunderscore\allowbreak}
+  \texttt{\l__hc_code_tl}
+}
+\ExplSyntaxOff
+% Chỗ cần điền sau khi huấn luyện xong: hiện chữ đỏ để không bị sót
+\DeclareRobustCommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+% Ô bảng chưa có số (điền sau khi train)
+\DeclareRobustCommand{\tbd}{\textcolor{red}{\textbf{TODO}}}
+% Khung ảnh giữ chỗ cho hình chưa có
+\newcommand{\figplaceholder}[2][3.2cm]{%
+  \fbox{\parbox[c][#1][c]{0.9\linewidth}{\centering\textcolor{red}{\textbf{[HÌNH GIỮ CHỖ]}}\\[0.5em]#2}}}
+
+\AtBeginDocument{%
+  \renewcommand*\listfigurename{Danh sách hình vẽ}%
+  \renewcommand*\listtablename{Danh sách bảng}%
+  \renewcommand*\figurename{Hình}%
+  \renewcommand*\tablename{Bảng}}
+
+\begin{document}
+
+\include{Sections/1-Title}
+\input{Sections/2-Overview}
+\input{Sections/3-Dataset}
+\input{Sections/4-EDA}
+\input{Sections/5-Features}
+\input{Sections/6-Method}
+\input{Sections/7-Results}
+\input{Sections/8-Explainability}
+\input{Sections/9-App}
+\input{Sections/10-Conclusion}
+\input{Sections/11-Reproducibility}
+\input{Sections/12-AI-Declaration}
+
+\newpage
+\phantomsection
+\addcontentsline{toc}{section}{Nguồn tham khảo}
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

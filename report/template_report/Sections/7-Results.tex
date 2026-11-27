@@ -1,0 +1,149 @@
+\section{Kết quả và đánh giá mô hình - Results \& Evaluation}
+\label{sec:results}
+
+\textbf{Lưu ý:} tại thời điểm soạn báo cáo, quá trình huấn luyện chưa hoàn tất. Mọi con số trong mục này phải được điền từ các file trong \code{artifacts/v2/} (\code{metrics_summary.json}, \code{timings.json}, \code{best_params.json}, \code{optuna_*_trials.csv}, \code{rf_search_results.csv}) và output của notebook 05--06 sau khi chạy. Không điền số ước lượng.
+
+\subsection{Kết quả tối ưu siêu tham số}
+Bảng~\ref{tab:tuneres} tóm tắt kết quả tuning. Số liệu của LightGBM đã có (study chạy xong): 50 trial, trong đó 25 hoàn thành và 25 bị prune, AUC 3-fold tốt nhất 0,78916 sau khoảng 69,6 phút (log \code{train_v2.log}). Nhắc lại: đây là điểm \textit{tuning} có early stopping trên fold validation, chỉ dùng để chọn tham số.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mô hình} & \textbf{Phương pháp} & \textbf{Số trial} & \textbf{AUC 3-fold tốt nhất} & \textbf{Phút} \\
+\midrule
+LightGBM & Optuna TPE & 50 (25 prune) & 0,78916 & 69,6 \\
+XGBoost & Optuna TPE & 20 (\tbd{} prune) & \tbd{} & \tbd{} \\
+Random Forest & RandomizedSearchCV & 12 $\times$ 3 fold & \tbd{} & \tbd{} \\
+\bottomrule
+\end{tabular}
+\caption{Kết quả tối ưu siêu tham số trên train part.}
+\label{tab:tuneres}
+\end{table}
+
+Tham số tốt nhất của LightGBM (từ \code{best_params.json}): \code{learning_rate} $\approx 0{,}0227$, \code{num_leaves} $=26$, \code{max_depth} $=3$, \code{min_child_samples} $=163$, \code{colsample_bytree} $\approx 0{,}206$, \code{subsample} $\approx 0{,}858$, \code{reg_alpha} $\approx 3{,}8\times10^{-8}$, \code{reg_lambda} $\approx 0{,}060$, số cây $=2502$. Cây nông (\code{max_depth = 3}), tốc độ học nhỏ, nhiều cây và mỗi cây chỉ dùng khoảng 20\% số cột cho thấy mô hình được chính quy hoá mạnh, phù hợp với dữ liệu nhiều đặc trưng tương quan. Tham số tốt nhất của XGBoost: \todo{điền từ \code{best_params.json}}. Tham số tốt nhất của Random Forest: \todo{điền từ \code{best_params.json} (khoá \code{rf})}.
+
+\begin{figure}[H]
+\centering
+\figplaceholder{Lịch sử trial Optuna của LightGBM và XGBoost (AUC 3-fold theo trial, đường tốt nhất tích luỹ).\\ Nguồn: \code{05_modeling.ipynb}, mục 2.}
+\caption{Lịch sử tối ưu bằng Optuna. \todo{chèn hình}}
+\label{fig:optuna}
+\end{figure}
+
+\subsection{So sánh giữa các thuật toán: 5-fold OOF và holdout}
+Bảng~\ref{tab:main} là bảng kết quả chính. AUC từng fold cho biết độ ổn định; nếu AUC OOF và AUC holdout gần nhau thì quy trình không lạc quan quá mức.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Mô hình} & \textbf{CV AUC} & \textbf{OOF AUC} & \textbf{HO AUC} & \textbf{HO Gini} & \textbf{HO KS} & \textbf{HO PR-AUC} \\
+\midrule
+LightGBM & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+XGBoost & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Random Forest & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Logistic Regression & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+MLP & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+\midrule
+LightGBM (chọn đặc trưng) & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+\bottomrule
+\end{tabular}
+\caption{Kết quả 5-fold OOF và holdout (HO = holdout; CV AUC ghi dạng trung bình $\pm$ độ lệch chuẩn qua 5 fold; nguồn: \code{metrics_summary.json}, bảng trong \code{05_modeling.ipynb} mục 3 và \code{06_evaluation.ipynb} mục 1). Mốc ngẫu nhiên: AUC 0,5; Gini 0; KS 0; PR-AUC $\approx$ tỉ lệ vỡ nợ.}
+\label{tab:main}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccccc}
+\toprule
+\textbf{Mô hình} & \textbf{Ngưỡng (OOF)} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{TN} & \textbf{FP} & \textbf{FN} & \textbf{TP} \\
+\midrule
+LightGBM & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+XGBoost & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Random Forest & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Logistic Regression & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+MLP & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+\bottomrule
+\end{tabular}
+\caption{Chỉ số phụ thuộc ngưỡng trên holdout, với ngưỡng F1 tốt nhất chọn trên OOF (nguồn: \code{metrics_summary.json}).}
+\label{tab:threshold}
+\end{table}
+
+\textbf{Nhận xét:} \todo{viết sau khi có số: mô hình nào tốt nhất theo holdout AUC/Gini/KS; khoảng cách OOF--holdout; độ ổn định qua các fold; boosting so với LogReg/RF/MLP; nhắc lại rằng LogReg/MLP không được tune nên so sánh với chúng là so với đường cơ sở}.
+
+\begin{figure}[H]
+\centering
+\figplaceholder[3.6cm]{Đường ROC và Precision--Recall của 5 mô hình trên holdout.\\ Nguồn: \code{06_evaluation.ipynb}, mục 2.}
+\caption{ROC và Precision--Recall trên holdout. \todo{chèn hình}}
+\label{fig:rocpr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\figplaceholder{Biểu đồ KS của LightGBM trên holdout (CDF điểm của khách tốt và khách xấu).\\ Nguồn: \code{06_evaluation.ipynb}, mục 3.}
+\caption{Biểu đồ KS -- LightGBM, holdout. \todo{chèn hình}}
+\label{fig:ks}
+\end{figure}
+
+\subsection{Thí nghiệm chọn đặc trưng}
+Số đặc trưng có gain $>0$ trong LightGBM cuối: \todo{\code{n_features} của \code{lgbm_fs}} / 297. So sánh LightGBM đủ đặc trưng và bản rút gọn: OOF AUC \tbd{} và \tbd{}; holdout AUC \tbd{} và \tbd{}. \todo{Nhận xét: nếu holdout không giảm thì có thể dùng bản gọn hơn; nhắc lại OOF của bản rút gọn hơi lạc quan (Mục~\ref{sec:fs})}.
+
+\subsection{Hiệu chỉnh xác suất}
+\begin{figure}[H]
+\centering
+\figplaceholder{Biểu đồ reliability trên holdout: trước và sau Isotonic.\\ Nguồn: \code{06_evaluation.ipynb}, mục 4.}
+\caption{Hiệu chỉnh xác suất của LightGBM. \todo{chèn hình}}
+\label{fig:calib}
+\end{figure}
+AUC holdout trước/sau hiệu chỉnh: \tbd{} / \tbd{}. PD trung bình trên holdout trước/sau hiệu chỉnh: \tbd{} / \tbd{}, so với tỉ lệ vỡ nợ thật \tbd{}. \todo{Nhận xét về độ lệch của điểm chưa hiệu chỉnh do \code{scale_pos_weight}}.
+
+\subsection{Ngưỡng theo chi phí và nhóm quyết định}
+Ngưỡng từ chối (FN:FP $=5{:}1$) tìm trên OOF: \tbd{} (lý thuyết 0,1667); ngưỡng xem xét (10:1): \tbd{} (lý thuyết 0,0909). Ngưỡng tương ứng trên thang điểm mô phỏng: từ chối nếu điểm $\leq$ \tbd{}, xem xét nếu điểm $\leq$ \tbd{}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Nhóm} & \textbf{Số hồ sơ} & \textbf{Tỉ trọng} & \textbf{Tỉ lệ vỡ nợ thực tế} \\
+\midrule
+Duyệt & \tbd{} & \tbd{} & \tbd{} \\
+Xem xét thủ công & \tbd{} & \tbd{} & \tbd{} \\
+Từ chối & \tbd{} & \tbd{} & \tbd{} \\
+\bottomrule
+\end{tabular}
+\caption{Phân bổ holdout theo ba nhóm quyết định (nguồn: \code{06_evaluation.ipynb}, mục 5).}
+\label{tab:bands}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figplaceholder{(a) Tổng chi phí theo ngưỡng PD trên OOF, FN:FP = 5:1; (b) phân phối điểm mô phỏng 300--850 của khách tốt/xấu trên holdout kèm hai ngưỡng.\\ Nguồn: \code{06_evaluation.ipynb}, mục 5--6.}
+\caption{Ngưỡng chi phí và phân phối điểm mô phỏng. \todo{chèn hình}}
+\label{fig:cost}
+\end{figure}
+
+\subsection{Thời gian chạy}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Mô hình} & \textbf{Tuning (phút)} & \textbf{5-fold CV (phút)} & \textbf{Fit cuối (phút)} \\
+\midrule
+LightGBM & 69,6 (dùng lại) & \tbd{} & \tbd{} \\
+XGBoost & \tbd{} & \tbd{} & \tbd{} \\
+Random Forest & \tbd{} & \tbd{} & \tbd{} \\
+Logistic Regression & -- & \tbd{} & \tbd{} \\
+MLP & -- & \tbd{} & \tbd{} \\
+LightGBM (chọn đặc trưng) & -- & \tbd{} & \tbd{} \\
+\bottomrule
+\end{tabular}
+\caption{Thời gian chạy đo thật (nguồn: \code{timings.json}, \code{05_modeling.ipynb} mục 5). Máy: \todo{cấu hình CPU/RAM}, \code{--n-jobs 6}.}
+\label{tab:timings}
+\end{table}
