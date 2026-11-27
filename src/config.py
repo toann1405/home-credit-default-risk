@@ -20,7 +20,7 @@ RAW_DIR = REPO_ROOT / "data" / "raw"
 LEGACY_PROCESSED_DIR = REPO_ROOT / "data" / "processed"
 
 # Nơi lưu output nặng. Ưu tiên biến môi trường để người khác clone repo vẫn chạy được.
-DEFAULT_OUTPUT_ROOT = r"D:\home-credit-artifacts"
+DEFAULT_OUTPUT_ROOT = str(REPO_ROOT)  # để chung trong repo cho dễ quản lý
 OUTPUT_ROOT = Path(os.environ.get("HC_OUTPUT_ROOT", DEFAULT_OUTPUT_ROOT))
 
 PROCESSED_DIR = REPO_ROOT / "data" / "processed"   # train/test_engineered_v2.parquet, để chung trong repo (đã .gitignore)
