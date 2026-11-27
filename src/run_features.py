@@ -1,8 +1,8 @@
 """
-Chạy toàn bộ Feature Engineering v2 và lưu parquet (dùng cho job chạy nền có log).
+Chạy toàn bộ Feature Engineering và lưu parquet (dùng cho job chạy nền có log).
 
 Chạy:  python -m src.run_features
-Log :  <OUTPUT_ROOT>/logs/features_v2.log
+Log :  <OUTPUT_ROOT>/logs/features_v2.log  (v2 = nhãn nội bộ)
 
 Vì sao là script thay vì chạy trong notebook?
 Đọc ~1,7 GB CSV và aggregate hàng chục triệu dòng mất nhiều phút; chạy nền bằng
@@ -11,7 +11,6 @@ Notebook 04 sẽ đọc lại kết quả để trình bày và kiểm tra.
 """
 import gc
 import logging
-import shutil
 import time
 
 import pandas as pd
@@ -34,20 +33,9 @@ def setup_logger(name: str) -> logging.Logger:
     return logger
 
 
-def backup_v1(log):
-    """Sao lưu parquet v1 cũ sang ổ output (không ghi đè file LFS trong repo)."""
-    for split in ('train', 'test'):
-        src = config.LEGACY_PROCESSED_DIR / f'{split}_engineered.parquet'
-        dst = config.processed_path(split, 'v1')
-        if not dst.exists():
-            shutil.copy2(src, dst)
-        log.info('v1 backup: %s (%.1f MB)', dst, dst.stat().st_size / 1e6)
-
-
 def main():
     log = setup_logger('features_v2')
     t0 = time.time()
-    backup_v1(log)
 
     raw = config.RAW_DIR
     tables = []

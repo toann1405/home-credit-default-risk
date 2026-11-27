@@ -8,8 +8,8 @@ def create_app_features(df, version="v2"):
     """
     Tạo các features bổ sung (Domain features) cho bảng application.
 
-    version="v1": đúng bộ đặc trưng cũ (để làm ablation so sánh công bằng).
-    version="v2": thêm CREDIT_DOWNPAYMENT (xem cuối hàm).
+    Mặc định (version="v2") có thêm CREDIT_DOWNPAYMENT (xem cuối hàm); tham số
+    version chỉ là nhãn nội bộ, quy trình hiện tại luôn dùng "v2".
     """
     df = df.copy()
     
@@ -403,21 +403,3 @@ def merge_features(app_df, agg_tables, version="v2"):
         merged = merged.merge(table, on='SK_ID_CURR', how='left')
     return merged
 
-
-def build_merged_dataset(app_df, bureau_df, install_df):
-    """
-    Giữ lại API cũ (v1) để notebook cũ vẫn chạy: application + bureau + installments.
-    """
-    print('Processing Application features...')
-    app_fe = create_app_features(app_df, version="v1")
-
-    print('Processing Bureau aggregations...')
-    bureau_agg = aggregate_bureau(bureau_df)
-
-    print('Processing Installments aggregations...')
-    install_agg = aggregate_installments(install_df, version="v1")
-
-    print('Merging all together...')
-    app_merged = app_fe.merge(bureau_agg, on='SK_ID_CURR', how='left')
-    app_merged = app_merged.merge(install_agg, on='SK_ID_CURR', how='left')
-    return app_merged
