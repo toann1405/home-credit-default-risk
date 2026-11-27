@@ -8,10 +8,10 @@ __pycache__/
 venv/
 env/
 
-# Output nặng nằm ngoài repo (xem src/config.py); phòng trường hợp đặt HC_OUTPUT_ROOT trong repo
+# Output nặng: artifacts/ (model, checkpoint, optuna.db) và logs/ nằm trong repo nhưng không commit (xem src/config.py)
 artifacts/
 logs/
 outputs/
 
-# Parquet d?c trung sinh l?i du?c b?ng python -m src.run_features (n?ng, kh�ng commit)
+# Parquet đặc trưng sinh lại được bằng python -m src.run_features (nặng, không commit)
 data/processed/*_v2.parquet

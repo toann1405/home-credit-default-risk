@@ -18,7 +18,7 @@ Dự án khai phá dữ liệu dự đoán rủi ro vỡ nợ (Default Risk) c�
 │   └── streamlit_app.py           # Demo chấm điểm
 ├── data/
 │   ├── raw/                       # CSV gốc từ Kaggle (không push lên Git)
-│   └── processed/                 # Parquet cũ (Git LFS) – không dùng trong quy trình hiện tại
+│   └── processed/                 # Parquet đặc trưng do src.run_features tạo (*_v2.parquet, .gitignore)
 ├── notebooks/
 │   ├── 01_eda_application.ipynb
 │   ├── 02_eda_bureau.ipynb
@@ -36,7 +36,7 @@ Dự án khai phá dữ liệu dự đoán rủi ro vỡ nợ (Default Risk) c�
 │   ├── pipelines.py               # Pipeline tiền xử lý chống rò rỉ
 │   ├── metrics.py                 # AUC, Gini, KS, PR-AUC, F1, ngưỡng chi phí
 │   ├── scoring.py                 # PD -> điểm 300–850 (mô phỏng)
-│   └── train.py                   # Holdout, Optuna, 5-fold OOF, fit cuối, artifact
+│   └── train.py                   # Holdout, Optuna, 5-fold OOF, fit cuối, checkpoint, artifact
 ├── requirements.txt
 └── README.md
 ```
@@ -55,10 +55,10 @@ Tải dữ liệu tại [Home Credit Default Risk trên Kaggle](https://www.kagg
 
 ### Nơi lưu output (cấu hình một chỗ)
 
-Parquet đã xử lý, model, dự đoán OOF/holdout và log khá nặng nên được lưu **ngoài repo**. Đường dẫn khai báo trong `src/config.py`:
+Parquet đã xử lý, model, dự đoán OOF/holdout và log khá nặng nên **không commit** (đã .gitignore). Đường dẫn khai báo trong `src/config.py`:
 
 - Mặc định: ngay trong repo: `data/processed/`, `artifacts/`, `logs/` (đều đã .gitignore)
-- Đổi chỗ lưu: đặt biến môi trường `HC_OUTPUT_ROOT`, ví dụ PowerShell `$env:HC_OUTPUT_ROOT = "E:\hc-out"`, hoặc sửa `DEFAULT_OUTPUT_ROOT`.
+- Đổi chỗ lưu `artifacts/` và `logs/`: đặt biến môi trường `HC_OUTPUT_ROOT`, ví dụ PowerShell `$env:HC_OUTPUT_ROOT = "E:\hc-out"`, hoặc sửa `DEFAULT_OUTPUT_ROOT` (`data/processed/` luôn nằm trong repo).
 
 ## Chạy lại toàn bộ
 
@@ -68,10 +68,13 @@ Mọi lệnh chạy từ thư mục gốc repo, trong env `home-credit`.
 # 1. Tạo đặc trưng                                       log: logs/features_v2.log
 python -m src.run_features
 
-# 2. Huấn luyện (chạy lâu: Optuna 50 trial x 2 mô hình + 5-fold 5 mô hình)
+# 2. Huấn luyện (chạy lâu: Optuna XGB 20 trial + 5-fold cho 5 mô hình + stacking + chọn đặc trưng)
+#    LightGBM dùng lại tham số đã tune trong artifacts/v2/best_params.json.
+#    Có checkpoint: bị dừng giữa chừng thì chạy lại ĐÚNG lệnh này, mô hình đã xong sẽ được bỏ qua.
 powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
-#    tương đương: python -m src.train --tune --stacking --fs --n-jobs 6
-#    (kiểm tra code nhanh, không dùng số liệu: python -m src.train --tune --smoke)
+#    tương đương: python -m src.train --stacking --fs --n-jobs 6
+#    chạy lại tất cả mô hình từ đầu: thêm --no-resume
+#    (kiểm tra code nhanh, không dùng số liệu: python -m src.train --stacking --fs --smoke)
 
 # 3. Notebook 04 → 05 → 06 (tạo scoring_config.json, calibrator) → 07 (SHAP, mẫu cho app)
 

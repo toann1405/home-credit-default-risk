@@ -1,6 +1,10 @@
 # Chạy toàn bộ huấn luyện ở chế độ nền (Windows PowerShell).
 #   powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
-# Huấn luyện toàn bộ mô hình (Optuna: LGBM 50 trial, XGB 20 trial vì XGB chậm hơn ~3 lần; stacking; thí nghiệm chọn đặc trưng).
+# LightGBM dùng lại tham số đã tune (artifacts\v2\best_params.json), chỉ tune XGBoost 20 trial
+# (Optuna lưu ở artifacts\v2\optuna.db); 5-fold + fit cuối + holdout cho LGBM, XGB, LogReg, RF, MLP;
+# stacking; thí nghiệm chọn đặc trưng.
+# CHECKPOINT: mỗi mô hình xong được lưu ở artifacts\v2\checkpoints\<model>\. Nếu job bị dừng,
+# chạy lại ĐÚNG lệnh này: mô hình đã xong được bỏ qua, Optuna chạy nốt số trial còn thiếu.
 # Log chi tiết: <HC_OUTPUT_ROOT>\logs\train_v2.log
 # Ghi chú: dùng Start-Process để chuyển stdout/stderr ra file; trong PowerShell 5.1,
 # toán tử *> biến mọi dòng stderr (log của Python) thành lỗi và có thể dừng script.
@@ -21,4 +25,4 @@ function Invoke-Step([string]$name, [string[]]$arguments) {
     if ($p.ExitCode -ne 0) { throw "$name failed (exit $($p.ExitCode))" }
 }
 
-Invoke-Step "run_v2" @("-m", "src.train", "--version", "v2", "--tune", "--n-trials-xgb", "20", "--stacking", "--fs", "--n-jobs", "$NJobs")
+Invoke-Step "train" @("-m", "src.train", "--stacking", "--fs", "--n-jobs", "$NJobs")
