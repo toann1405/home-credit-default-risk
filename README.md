@@ -57,7 +57,7 @@ Tải dữ liệu tại [Home Credit Default Risk trên Kaggle](https://www.kagg
 
 Parquet đã xử lý, model, dự đoán OOF/holdout và log khá nặng nên được lưu **ngoài repo**. Đường dẫn khai báo trong `src/config.py`:
 
-- Mặc định: `D:\home-credit-artifacts\{processed,artifacts,logs}`
+- Mặc định: ngay trong repo: `data/processed/`, `artifacts/`, `logs/` (đều đã .gitignore)
 - Đổi chỗ lưu: đặt biến môi trường `HC_OUTPUT_ROOT`, ví dụ PowerShell `$env:HC_OUTPUT_ROOT = "E:\hc-out"`, hoặc sửa `DEFAULT_OUTPUT_ROOT`.
 
 ## Chạy lại toàn bộ

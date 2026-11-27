@@ -3,7 +3,7 @@ Cấu hình đường dẫn tập trung MỘT chỗ.
 
 Vì sao tách riêng file này?
 - Dữ liệu đã xử lý (parquet), model, log khá nặng; ổ C: của máy dev gần đầy nên
-  ta để chúng ở ổ khác (mặc định D:\\home-credit-artifacts).
+  mặc định ta để chúng ngay trong repo (data/processed, artifacts/, logs/ — đã .gitignore).
 - Mọi script / notebook / app đều import đường dẫn từ đây, nên muốn đổi chỗ lưu
   chỉ cần sửa DEFAULT_OUTPUT_ROOT hoặc đặt biến môi trường HC_OUTPUT_ROOT.
 """

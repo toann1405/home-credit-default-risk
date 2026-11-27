@@ -1,4 +1,4 @@
-﻿# Chạy toàn bộ huấn luyện ở chế độ nền (Windows PowerShell).
+# Chạy toàn bộ huấn luyện ở chế độ nền (Windows PowerShell).
 #   powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
 # Huấn luyện toàn bộ mô hình (Optuna: LGBM 50 trial, XGB 20 trial vì XGB chậm hơn ~3 lần; stacking; thí nghiệm chọn đặc trưng).
 # Log chi tiết: <HC_OUTPUT_ROOT>\logs\train_v2.log
@@ -9,7 +9,7 @@ param(
     [int]$NJobs = 6
 )
 $repo = Split-Path -Parent $PSScriptRoot
-$outRoot = if ($env:HC_OUTPUT_ROOT) { $env:HC_OUTPUT_ROOT } else { "D:\home-credit-artifacts" }
+$outRoot = if ($env:HC_OUTPUT_ROOT) { $env:HC_OUTPUT_ROOT } else { (Resolve-Path "$PSScriptRoot\..").Path }
 $logs = Join-Path $outRoot "logs"
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 
