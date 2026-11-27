@@ -286,7 +286,7 @@ def aggregate_previous(prev_df):
         prev[col] = prev[col].replace(DAYS_SENTINEL, np.nan)
 
     prev['APP_CREDIT_RATIO'] = _safe_div(prev['AMT_APPLICATION'], prev['AMT_CREDIT'])
-    prev['PREV_CREDIT_DOWNPAYMENT'] = prev['AMT_GOODS_PRICE'] - prev['AMT_CREDIT']
+    prev['CREDIT_DOWNPAYMENT'] = prev['AMT_GOODS_PRICE'] - prev['AMT_CREDIT']
     # Lãi đơn ước lượng: tổng phải trả (kỳ trả * số kỳ) so với số tiền vay
     prev['SIMPLE_INTEREST'] = _safe_div(prev['AMT_ANNUITY'] * prev['CNT_PAYMENT'] - prev['AMT_CREDIT'],
                                         prev['AMT_CREDIT'])
@@ -303,7 +303,7 @@ def aggregate_previous(prev_df):
         'AMT_DOWN_PAYMENT': ['mean', 'max'],
         'AMT_GOODS_PRICE': ['mean', 'max'],
         'APP_CREDIT_RATIO': ['mean', 'min', 'max'],
-        'PREV_CREDIT_DOWNPAYMENT': ['mean'],
+        'CREDIT_DOWNPAYMENT': ['mean'],
         'SIMPLE_INTEREST': ['mean', 'max'],
         'CNT_PAYMENT': ['mean', 'sum'],
         'DAYS_DECISION': ['min', 'max', 'mean'],
