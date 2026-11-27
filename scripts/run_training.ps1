@@ -1,7 +1,7 @@
 # Chạy toàn bộ huấn luyện ở chế độ nền (Windows PowerShell).
 #   powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
-# Thứ tự: v2 (có Optuna, stacking, thí nghiệm chọn đặc trưng) rồi v1 (ablation, dùng lại tham số v2).
-# Log chi tiết: <HC_OUTPUT_ROOT>\logs\train_v2.log, train_v1.log
+# Huấn luyện toàn bộ mô hình (Optuna, stacking, thí nghiệm chọn đặc trưng).
+# Log chi tiết: <HC_OUTPUT_ROOT>\logs\train_v2.log
 # Ghi chú: dùng Start-Process để chuyển stdout/stderr ra file; trong PowerShell 5.1,
 # toán tử *> biến mọi dòng stderr (log của Python) thành lỗi và có thể dừng script.
 param(
@@ -22,4 +22,3 @@ function Invoke-Step([string]$name, [string[]]$arguments) {
 }
 
 Invoke-Step "run_v2" @("-m", "src.train", "--version", "v2", "--tune", "--stacking", "--fs", "--n-jobs", "$NJobs")
-Invoke-Step "run_v1" @("-m", "src.train", "--version", "v1", "--params-from", "v2", "--stacking", "--n-jobs", "$NJobs")

@@ -2,7 +2,7 @@
 Demo chấm điểm tín dụng (Streamlit).
 
 Chạy:  streamlit run app/streamlit_app.py
-Cần chạy trước: src.train (v2) -> notebook 06 (scoring_config, calibrator) -> notebook 07 (mẫu, background).
+Cần chạy trước: src.train -> notebook 06 (scoring_config, calibrator) -> notebook 07 (mẫu, background).
 
 Luồng: chọn một khách trong holdout (mô hình chưa từng thấy) -> có thể sửa vài trường
 của hồ sơ -> tính lại đặc trưng application -> LightGBM -> hiệu chỉnh xác suất (isotonic)
@@ -68,7 +68,7 @@ def main():
     st.set_page_config(page_title='Chấm điểm tín dụng – Home Credit', layout='wide')
     st.title('Chấm điểm rủi ro tín dụng (demo)')
     st.caption('Điểm 300–850 là thang **mô phỏng** kiểu scorecard, không phải điểm FICO. '
-               'Mô hình: LightGBM trên bộ đặc trưng v2; khách hàng lấy từ tập holdout.')
+               'Mô hình: LightGBM; khách hàng lấy từ tập holdout (mô hình chưa từng thấy).')
 
     pipe, calibrator, cfg, features, raw, feats, explainer = load_artifacts()
 
