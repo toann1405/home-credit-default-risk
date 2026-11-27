@@ -3,8 +3,9 @@ Huấn luyện + đánh giá toàn bộ mô hình trên bộ đặc trưng đã 
 
 Chạy (một lệnh duy nhất, chạy lại y hệt để tiếp tục nếu bị dừng giữa chừng):
     python -m src.train --fs
-Mặc định: LightGBM dùng lại tham số đã tune trong best_params.json (không tune lại),
-chỉ tune XGBoost với 20 trial Optuna. Kiểm tra code nhanh (không dùng số liệu):
+Mặc định: LightGBM dùng lại tham số đã tune trong best_params.json (không tune lại);
+tune XGBoost bằng Optuna (20 trial) và Random Forest bằng RandomizedSearchCV (12 vòng).
+Kiểm tra code nhanh (không dùng số liệu):
     python -m src.train --fs --smoke
 
 Thiết kế đánh giá (để không "tự lừa mình"):
@@ -16,6 +17,9 @@ Thiết kế đánh giá (để không "tự lừa mình"):
 3. Optuna: 3-fold trên phần train, early stopping trên fold validation để chọn số cây.
    Early stopping làm điểm tuning hơi lạc quan, nhưng điểm này chỉ để CHỌN tham số;
    điểm báo cáo là 5-fold OOF với số cây cố định + holdout chưa đụng tới.
+   Random Forest: RandomizedSearchCV, 3-fold stratified, scoring='roc_auc', tune
+   trong toàn bộ Pipeline (tiền xử lý fit lại từng fold). Nếu best_params.json đã
+   có khóa "rf" thì bỏ qua (muốn tune lại: xóa khóa đó).
 4. Một vòng 5-fold duy nhất cho mỗi mô hình -> vừa có điểm từng fold vừa có dự đoán
    out-of-fold (OOF) để vẽ ROC/KS và chọn ngưỡng ở notebook 06.
 
@@ -47,7 +51,7 @@ import pandas as pd
 from sklearn.base import clone
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, StratifiedShuffleSplit
+from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold, StratifiedShuffleSplit
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.metrics import average_precision_score, roc_auc_score
@@ -119,23 +123,52 @@ def xgb(params, spw, n_jobs, **extra):
                          random_state=config.RANDOM_STATE, n_jobs=n_jobs, **extra)
 
 
+# Tham số RF khi chưa tune. class_weight / random_state / n_jobs luôn gán cố định, không đưa vào tìm kiếm.
+RF_DEFAULTS = {
+    'n_estimators': 300,
+    'max_depth': 12,
+    'min_samples_leaf': 50,
+    'max_features': 'sqrt',
+}
+
+# Không gian RandomizedSearchCV: tên có tiền tố bước 'model__' của Pipeline.
+# n_iter=12, 3-fold -> 36 lần fit. Ngân sách chọn để thêm khoảng 20-35 phút trên 246k dòng
+# (ước lượng từ smoke RF 20k: ~5,3 giây/fold với 300 cây; xem ghi chú trong tune_rf).
+RF_SEARCH_SPACE = {
+    'model__n_estimators': [100, 200, 300],
+    'model__max_depth': [8, 10, 12, 16],
+    'model__min_samples_leaf': [20, 50, 100, 200],
+    'model__max_features': ['sqrt', 'log2', 0.3],
+    'model__max_samples': [0.5, 0.7, 0.9],
+}
+RF_N_ITER = 12
+
+
+def rf_estimator(params, n_jobs):
+    """RF luôn class_weight='balanced', bootstrap=True (cần cho max_samples)."""
+    skip = {'class_weight', 'random_state', 'n_jobs', 'verbose', 'bootstrap'}
+    clean = {k: v for k, v in params.items() if k not in skip}
+    return RandomForestClassifier(**clean, class_weight='balanced', bootstrap=True,
+                                  random_state=config.RANDOM_STATE, n_jobs=n_jobs)
+
+
 def build_models(best, spw, n_jobs):
     """Tất cả mô hình, mỗi cái là một Pipeline hoàn chỉnh (tiền xử lý nằm bên trong)."""
-    return {
+    models = {
         'logreg': make_linear_pipeline(
             # class_weight='balanced': cân bằng lớp tương đương scale_pos_weight của cây boosting
             LogisticRegression(max_iter=2000, class_weight='balanced', C=0.1), scale=True),
-        'rf': make_linear_pipeline(
-            RandomForestClassifier(n_estimators=300, max_depth=12, min_samples_leaf=50,
-                                   max_features='sqrt', class_weight='balanced',
-                                   random_state=config.RANDOM_STATE, n_jobs=n_jobs), scale=False),
+        'rf': make_linear_pipeline(rf_estimator(best.get('rf', RF_DEFAULTS), n_jobs), scale=False),
         'mlp': make_linear_pipeline(
             MLPClassifier(hidden_layer_sizes=(64, 32), alpha=1e-3, early_stopping=True,
                           validation_fraction=0.1, n_iter_no_change=10, max_iter=200,
                           random_state=config.RANDOM_STATE), scale=True),
-        'xgb': make_tree_pipeline(xgb(best['xgb'], spw, n_jobs)),
-        'lgbm': make_tree_pipeline(lgbm(best['lgbm'], spw, n_jobs)),
     }
+    if 'xgb' in best:
+        models['xgb'] = make_tree_pipeline(xgb(best['xgb'], spw, n_jobs))
+    if 'lgbm' in best:
+        models['lgbm'] = make_tree_pipeline(lgbm(best['lgbm'], spw, n_jobs))
+    return models
 
 
 # ----------------------------------------------------------------------------------
@@ -232,18 +265,59 @@ def tune(name, X, y, spw, n_trials, n_jobs, storage, log):
     return best, study
 
 
+def _jsonable(value):
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        return float(value)
+    return value
+
+
+def tune_rf(X, y, n_iter, n_jobs, log):
+    """
+    RandomizedSearchCV cho Random Forest, chỉ trên phần train (không đụng holdout).
+
+    Tune cả Pipeline: mỗi fold fit lại impute/one-hot. class_weight='balanced' cố định.
+    refit=False vì bước 5-fold OOF + fit cuối mới là đánh giá chính thức.
+    """
+    cv = StratifiedKFold(3, shuffle=True, random_state=config.RANDOM_STATE)
+    search = RandomizedSearchCV(
+        make_linear_pipeline(rf_estimator(RF_DEFAULTS, n_jobs), scale=False),
+        param_distributions=RF_SEARCH_SPACE,
+        n_iter=n_iter,
+        scoring='roc_auc',
+        cv=cv,
+        random_state=config.RANDOM_STATE,
+        n_jobs=1,          # RF đã dùng n_jobs; tránh chồng luồng
+        refit=False,
+        verbose=1,
+    )
+    log.info('[rf] RandomizedSearchCV n_iter=%d, 3-fold, space=%s', n_iter, RF_SEARCH_SPACE)
+    t = time.time()
+    search.fit(X, y)
+    elapsed = (time.time() - t) / 60
+    best = {k.split('__', 1)[1]: _jsonable(v) for k, v in search.best_params_.items()}
+    log.info('[rf] RandomizedSearchCV xong trong %.1f phút, best 3-fold AUC=%.5f, params=%s',
+             elapsed, search.best_score_, best)
+    return best, search, elapsed
+
+
 def resolve_params(args, out, X, y, spw, log):
     """
-    Tham số boosting: mô hình nằm trong --tune-models thì tune (có resume qua SQLite),
-    mô hình còn lại BẮT BUỘC lấy từ best_params.json đã lưu (không tune lại).
+    Tham số: mô hình nằm trong --tune-models thì tune (Optuna cho LGBM/XGB, RandomizedSearchCV
+    cho RF). LGBM/XGB nếu không tune thì BẮT BUỘC lấy từ best_params.json.
+    RF: nếu best_params.json đã có khóa "rf" thì bỏ qua, không tìm lại.
     best_params.json được ghi lại ngay sau mỗi mô hình tune xong.
     """
     params_file = out / 'best_params.json'
     best = json.loads(params_file.read_text()) if params_file.exists() else {}
     to_tune = [m for m in args.tune_models.split(',') if m]
+    trained = {m for m in args.models.split(',') if m}
     storage = f"sqlite:///{(out / 'optuna.db').as_posix()}"
     for name in ('lgbm', 'xgb'):
         if name not in to_tune:
+            if name not in trained:
+                continue
             if name not in best:
                 raise SystemExit(f'Không có tham số {name} trong {params_file}. '
                                  f'Thêm {name} vào --tune-models để tune.')
@@ -253,6 +327,22 @@ def resolve_params(args, out, X, y, spw, log):
         best[name], study = tune(name, X, y, spw, n_trials, args.n_jobs, storage, log)
         study.trials_dataframe().to_csv(out / f'optuna_{name}_trials.csv', index=False)
         params_file.write_text(json.dumps(best, indent=2))
+
+    if 'rf' in to_tune:
+        if 'rf' in best:
+            log.info('[params] rf: dùng lại tham số đã lưu trong %s (bỏ qua RandomizedSearchCV)',
+                     params_file)
+        else:
+            best['rf'], search, elapsed = tune_rf(X, y, args.n_iter_rf, args.n_jobs, log)
+            cvres = pd.DataFrame(search.cv_results_)
+            cvres.insert(0, 'search_wall_min', elapsed)
+            cvres.to_csv(out / 'rf_search_results.csv', index=False)
+            params_file.write_text(json.dumps(best, indent=2))
+    elif 'rf' in best:
+        log.info('[params] rf: dùng lại tham số đã lưu trong %s', params_file)
+    elif 'rf' in trained:
+        log.info('[params] rf: dùng tham số mặc định %s', RF_DEFAULTS)
+
     log.info('[params] %s', best)
     return best
 
@@ -386,13 +476,27 @@ def optuna_minutes(out, name):
     return float(pd.to_timedelta(d).dt.total_seconds().sum() / 60)
 
 
+def rf_search_minutes(out):
+    """Thời gian wall-clock của RandomizedSearchCV RF, lưu trong rf_search_results.csv."""
+    f = out / 'rf_search_results.csv'
+    if not f.exists():
+        return None
+    d = pd.read_csv(f)
+    if 'search_wall_min' in d.columns:
+        return float(d['search_wall_min'].iloc[0])
+    return float(((d['mean_fit_time'] + d['mean_score_time']) * 3).sum() / 60)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--version', default='v2', help='nhãn nội bộ của bộ đặc trưng (tên file parquet)')
-    ap.add_argument('--tune-models', default='xgb',
-                    help='mô hình boosting cần tune bằng Optuna; mô hình còn lại lấy từ best_params.json')
+    ap.add_argument('--tune-models', default='xgb,rf',
+                    help='mô hình cần tune: lgbm/xgb dùng Optuna, rf dùng RandomizedSearchCV; '
+                         'còn lại lấy từ best_params.json (RF bỏ qua nếu đã có khóa rf)')
     ap.add_argument('--n-trials-lgbm', type=int, default=50)
     ap.add_argument('--n-trials-xgb', type=int, default=20)
+    ap.add_argument('--n-iter-rf', type=int, default=RF_N_ITER,
+                    help='số vòng RandomizedSearchCV cho RF (mặc định 12)')
     ap.add_argument('--n-jobs', type=int, default=6)
     ap.add_argument('--models', default=','.join(BASE_MODELS))
     ap.add_argument('--fs', action='store_true', help='thí nghiệm bỏ đặc trưng gain = 0 của LGBM')
@@ -403,6 +507,7 @@ def main():
     args = ap.parse_args()
     if args.smoke:
         args.n_trials_lgbm = args.n_trials_xgb = 3
+        args.n_iter_rf = 2
 
     config.ensure_dirs()
     suffix = '_smoke' if args.smoke else ''
@@ -420,7 +525,7 @@ def main():
     log.info('Train part %s, holdout %s, default rate train=%.4f, scale_pos_weight=%.3f',
              X_tr.shape, X_ho.shape, y_tr.mean(), spw)
 
-    # ---- Tham số boosting (LGBM dùng lại, XGB tune; có resume)
+    # ---- Tham số (LGBM dùng lại; XGB Optuna; RF RandomizedSearchCV, bỏ qua nếu đã có)
     best = resolve_params(args, out, X_tr, y_tr, spw, log)
 
     # ---- 5-fold + fit cuối + holdout, từng mô hình một checkpoint
@@ -472,6 +577,9 @@ def main():
         m = optuna_minutes(out, name)
         if m is not None:
             timings[f'optuna_{name}_min'] = m
+    rf_min = rf_search_minutes(out)
+    if rf_min is not None:
+        timings['rf_search_min'] = rf_min
     for name, r in results.items():
         timings[f'cv5_{name}_min'] = r['meta']['cv_min']
         timings[f'final_fit_{name}_min'] = r['meta']['final_fit_min']
