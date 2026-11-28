@@ -85,7 +85,27 @@ streamlit run app/streamlit_app.py
 
 ## Kết quả
 
-> Sẽ được điền từ `artifacts/v2/metrics_summary.json` sau khi huấn luyện xong. Không điền số ước lượng.
+Số liệu lấy từ `artifacts/v2/metrics_summary.json` sau lần huấn luyện `python -m src.train --fs --n-jobs 6` (xong 00:21:52, 28/11/2026, UTC+7). Tập: 246.008 train / 61.503 holdout, 297 đặc trưng (đã bỏ 20 cột thiếu > 60% trên phần train). Ngưỡng F1 chọn trên OOF rồi áp nguyên lên holdout.
+
+**Holdout**
+
+| Mô hình | AUC | Gini | KS | PR-AUC | F1 | Precision | Recall | Ngưỡng | TN / FP / FN / TP |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| LightGBM (rút gọn, 259 đặc trưng) | 0.7953 | 0.5905 | 0.4473 | 0.2981 | 0.3520 | 0.2732 | 0.4947 | 0.6556 | 50003 / 6535 / 2509 / 2456 |
+| LightGBM | 0.7947 | 0.5893 | 0.4469 | 0.2967 | 0.3494 | 0.2853 | 0.4506 | 0.6790 | 50934 / 5604 / 2728 / 2237 |
+| XGBoost | 0.7936 | 0.5871 | 0.4472 | 0.2946 | 0.3505 | 0.2855 | 0.4538 | 0.6789 | 50900 / 5638 / 2712 / 2253 |
+| Logistic Regression | 0.7794 | 0.5589 | 0.4303 | 0.2667 | 0.3309 | 0.2641 | 0.4427 | 0.6824 | 50414 / 6124 / 2767 / 2198 |
+| MLP | 0.7735 | 0.5470 | 0.4172 | 0.2563 | 0.3225 | 0.2433 | 0.4783 | 0.1667 | 49150 / 7388 / 2590 / 2375 |
+| Random Forest | 0.7709 | 0.5418 | 0.4065 | 0.2574 | 0.3197 | 0.2492 | 0.4455 | 0.5341 | 49875 / 6663 / 2753 / 2212 |
+
+AUC OOF (5-fold): LightGBM rút gọn 0.7904, LightGBM 0.7904, XGBoost 0.7889, LogReg 0.7762, MLP 0.7705, RF 0.7666. Holdout cao hơn OOF khoảng 0.003–0.005 (không có dấu hiệu overfit). CV 5-fold ổn định (độ lệch chuẩn AUC khoảng 0.001–0.002).
+
+**Tune siêu tham số** (3-fold AUC trên phần train):
+- LightGBM (Optuna 50 trial, dùng lại): best 0.78916; 2502 cây, learning_rate ≈ 0.0227, max_depth=3, num_leaves=26.
+- XGBoost (Optuna 20 trial): best 0.78811 (trial 20); 1040 cây, learning_rate ≈ 0.0450, max_depth=3, min_child_weight=25, subsample ≈ 0.7915, colsample_bytree ≈ 0.6878, gamma ≈ 2.720.
+- Random Forest (RandomizedSearchCV 12 vòng): best 0.76595; n_estimators=200, max_depth=16, min_samples_leaf=50, max_features=0.3, max_samples=0.9 (thời gian tìm kiếm 43.5 phút).
+
+Thời gian lần chạy hoàn tất (có resume): 123.1 phút, cộng dồn trong `timings.json`: Optuna LGBM 69.6 phút, Optuna XGB 105.9 phút, RF search 43.5 phút.
 
 ## Tài liệu tham khảo
 
