@@ -80,15 +80,15 @@ Streamlit mở ứng dụng trên trình duyệt (mặc định \url{http://loca
 \begin{figure}[H]
 \centering
 \figplaceholder[3.6cm]{Ảnh chụp màn hình: sidebar chọn khách hàng và sửa hồ sơ, bốn ô kết quả (PD, điểm, quyết định, nhãn thật).}
-\caption{Giao diện chính của ứng dụng. \todo{chụp màn hình sau khi chạy thử app}}
-\label{fig:app1}
+\caption{Giao diện chính của ứng dụng. \todo{chưa có ảnh chụp: môi trường soạn báo cáo không có Playwright/Selenium để chụp headless; nhóm bổ sung sau khi chạy \texttt{python -m streamlit run app/streamlit\_app.py}.}}
+\label{fig:appui}
 \end{figure}
 
 \begin{figure}[H]
 \centering
 \figplaceholder[3.6cm]{Ảnh chụp màn hình: SHAP waterfall cho khách hàng đang chọn; nên có thêm một ảnh sau khi sửa hồ sơ (ví dụ tăng số tiền vay) để thấy PD và điểm thay đổi.}
-\caption{Giải thích SHAP trong ứng dụng. \todo{chụp màn hình sau khi chạy thử app}}
-\label{fig:app2}
+\caption{Giải thích SHAP trong ứng dụng. \todo{chưa có ảnh chụp, cùng lý do như Hình~\ref{fig:appui}.}}
+\label{fig:appshap}
 \end{figure}
 
 \subsection{Giới hạn của ứng dụng}
@@ -96,5 +96,5 @@ Streamlit mở ứng dụng trên trình duyệt (mặc định \url{http://loca
     \item Ứng dụng chỉ chấm các khách hàng có sẵn trong 1.000 mẫu holdout (vì cần đặc trưng lịch sử từ bốn bảng phụ); chưa hỗ trợ nhập một hồ sơ hoàn toàn mới.
     \item Chỉ sửa được 7 trường và tuổi; các trường khác giữ như hồ sơ gốc.
     \item Thay đổi một trường là ``what-if'' trên mô hình, không phải dự báo nhân quả.
-    \item Tại thời điểm viết báo cáo, ứng dụng chưa được chạy thử với mô hình đã huấn luyện \todo{cập nhật sau khi smoke-test}.
+    \item Đủ artifact để chạy app đã có (\code{models/lgbm.joblib}, bộ hiệu chỉnh Isotonic, \code{scoring_config.json}, \code{app_samples_raw/features.parquet}). Báo cáo này chưa kèm ảnh chụp màn hình và chưa thực hiện smoke-test có ghi nhận; nhóm sẽ chạy \texttt{python -m streamlit run app/streamlit\_app.py} rồi bổ sung ảnh.
 \end{itemize}
