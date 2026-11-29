@@ -9,6 +9,7 @@ data/raw/                   CSV gốc từ Kaggle (không commit)
 data/processed/             Parquet đặc trưng (không commit)
 notebooks/01-03             EDA
 notebooks/04                Trình bày + kiểm tra đặc trưng
+notebooks/04b               WoE/IV trên phần train, không rò rỉ holdout
 notebooks/05                Thiết kế CV/holdout, tuning, kết quả
 notebooks/06                Đa chỉ số, ROC/PR/KS, hiệu chỉnh, ngưỡng chi phí, thang điểm
 notebooks/07                Gain/split, permutation, SHAP, mẫu cho app
@@ -19,6 +20,8 @@ src/run_features.py         Job tạo parquet (có log)
 src/pipelines.py            Pipeline tiền xử lý chống rò rỉ
 src/metrics.py              AUC, Gini, KS, PR-AUC, F1, ngưỡng
 src/scoring.py              PD -> điểm 300-850 (mô phỏng)
+src/woe_iv.py                Bin, WoE, Information Value
+src/app_input.py             Mặc định train + ghép hồ sơ mới
 src/train.py                Holdout, tuning, 5-fold OOF, fit cuối, checkpoint
 \end{verbatim}
 }
@@ -28,7 +31,8 @@ Môi trường: Python 3.10 (conda env \code{home-credit}) với các phiên b�
 \begin{verbatim}
 python -m src.run_features                 # tạo đặc trưng -> data/processed/
 python -m src.train --fs --n-jobs 6        # huấn luyện, có checkpoint
-# notebook 04 -> 05 -> 06 -> 07
+# notebook 04 -> 04b -> 05 -> 06 -> 07
+python -m src.app_input   # app_defaults.json cho chế độ Hồ sơ mới
 python -m streamlit run app/streamlit_app.py
 \end{verbatim}
 }

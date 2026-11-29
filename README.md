@@ -9,13 +9,13 @@ Dự án khai phá dữ liệu dự đoán rủi ro vỡ nợ (Default Risk) c�
 - Mô hình: Logistic Regression (baseline), Random Forest, MLP, XGBoost, LightGBM; thí nghiệm chọn đặc trưng (bỏ cột gain = 0 của LGBM). Optuna (TPE) tune LightGBM/XGBoost; RandomizedSearchCV tune Random Forest.
 - Đánh giá: 20% holdout tách trước mọi bước; 5-fold Stratified CV trên phần còn lại; AUC, Gini, KS, PR-AUC, F1/Precision/Recall, confusion matrix; chọn ngưỡng theo chi phí FP/FN.
 - Giải thích: gain importance, permutation importance (holdout), SHAP (TreeExplainer).
-- Ứng dụng: Streamlit – chọn/sửa hồ sơ → xác suất vỡ nợ (PD) → điểm 300–850 (**mô phỏng, không phải FICO**) → Duyệt / Xem xét / Từ chối → SHAP waterfall.
+- Ứng dụng: Streamlit, hai chế độ: (1) chọn/sửa khách holdout, (2) form **Hồ sơ mới** (thin-file). Ra xác suất vỡ nợ (PD) → điểm 300–850 (**mô phỏng, không phải FICO**) → Duyệt / Xem xét / Từ chối → SHAP waterfall.
 
 ## Cấu trúc thư mục
 
 ```plaintext
 ├── app/
-│   └── streamlit_app.py           # Demo chấm điểm
+│   └── streamlit_app.py           # Demo: holdout what-if + form hồ sơ mới
 ├── data/
 │   ├── raw/                       # CSV gốc từ Kaggle (không push lên Git)
 │   └── processed/                 # Parquet đặc trưng do src.run_features tạo (*_v2.parquet, .gitignore)
@@ -24,6 +24,7 @@ Dự án khai phá dữ liệu dự đoán rủi ro vỡ nợ (Default Risk) c�
 │   ├── 02_eda_bureau.ipynb
 │   ├── 03_eda_installments.ipynb
 │   ├── 04_feature_engineering.ipynb   # Trình bày + kiểm tra đặc trưng
+│   ├── 04b_woe_iv.ipynb               # WoE / IV trên phần train (không rò rỉ holdout)
 │   ├── 05_modeling.ipynb              # Thiết kế CV/holdout, Optuna, kết quả
 │   ├── 06_evaluation.ipynb            # Đa chỉ số, ROC/PR/KS, hiệu chỉnh, ngưỡng chi phí, thang điểm
 │   └── 07_explainability.ipynb        # Gain vs split, permutation, SHAP
@@ -36,6 +37,8 @@ Dự án khai phá dữ liệu dự đoán rủi ro vỡ nợ (Default Risk) c�
 │   ├── pipelines.py               # Pipeline tiền xử lý chống rò rỉ
 │   ├── metrics.py                 # AUC, Gini, KS, PR-AUC, F1, ngưỡng chi phí
 │   ├── scoring.py                 # PD -> điểm 300–850 (mô phỏng)
+│   ├── woe_iv.py                  # Bin, WoE, IV (Siddiqi 2006)
+│   ├── app_input.py               # Mặc định train + ghép hồ sơ mới (thin-file)
 │   └── train.py                   # Holdout, Optuna, 5-fold OOF, fit cuối, checkpoint, artifact
 ├── requirements.txt
 └── README.md
@@ -77,7 +80,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
 #    chạy lại tất cả mô hình từ đầu: thêm --no-resume
 #    (kiểm tra code nhanh, không dùng số liệu: python -m src.train --fs --smoke)
 
-# 3. Notebook 04 → 05 → 06 (tạo scoring_config.json, calibrator) → 07 (SHAP, mẫu cho app)
+# 3. Notebook 04 → 04b (WoE/IV) → 05 → 06 (tạo scoring_config.json, calibrator) → 07 (SHAP, mẫu cho app)
+#    python -m src.app_input   # tạo artifacts/v2/app_defaults.json (cần cho chế độ Hồ sơ mới)
 
 # 4. Ứng dụng (phải dùng env home-credit vì model LightGBM cần gói lightgbm)
 conda activate home-credit

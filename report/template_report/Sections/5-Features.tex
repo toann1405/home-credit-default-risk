@@ -64,3 +64,48 @@ Kết quả (log \code{features_v2.log}): tập train có kích thước $(307{,
     \item Danh sách cột của test bằng đúng danh sách cột của train trừ \code{TARGET}, cùng thứ tự (318 cột). Nếu lệch, mô hình sẽ nhận sai cột khi dự đoán.
 \end{enumerate}
 Hai file \code{train_engineered_v2.parquet} và \code{test_engineered_v2.parquet} được lưu trong \code{data/processed/}; định dạng Parquet giúp giảm dung lượng và tăng tốc đọc/ghi so với CSV.
+
+\subsection{Phân tích Weight of Evidence và Information Value}
+\label{sec:woe}
+Để bổ sung góc nhìn kiểu scorecard truyền thống, nhóm tính Weight of Evidence (WoE) và Information Value (IV) trên \textbf{phần train} (246{,}008 hồ sơ, đã loại holdout) bằng mô-đun \code{src/woe_iv.py}, trình bày trong notebook \code{04b_woe_iv.ipynb}. Quy ước theo Siddiqi~\cite{siddiqi2006credit}: \textit{good} là \code{TARGET}$=0$, \textit{bad} là \code{TARGET}$=1$,
+\[
+\mathrm{WoE}_i=\ln\frac{\mathrm{DistGood}_i}{\mathrm{DistBad}_i},\qquad
+\mathrm{IV}=\sum_i(\mathrm{DistGood}_i-\mathrm{DistBad}_i)\,\mathrm{WoE}_i,
+\]
+với làm mượt $+0{,}5$ ở mỗi bin để tránh $\ln 0$. Biến số được chia 10 bin phân vị (thiếu thành bin \code{Missing}); biến hạng mục giữ nguyên mức, nhóm mức hiếm ($<50$ quan sát) thành \code{Other}. Ngưỡng độ mạnh: IV $<0{,}02$ vô ích; {,}02$--{,}10$ yếu; {,}10$--{,}30$ trung bình; {,}30$--{,}50$ mạnh; $>0{,}50$ đáng ngờ.
+
+Bảng~\ref{tab:ivtop} liệt kê mười đặc trưng có IV cao nhất (toàn bộ 297 cột được lưu ở \code{artifacts/v2/iv_table.csv}). \code{EXT_SOURCE_MEAN} có IV $=0{,}609>0{,}50$ nên bị gắn nhãn \textit{suspicious}: đây là trung bình các điểm tín dụng bên ngoài, tín hiệu vốn đã rất mạnh và có trước thời điểm vay, không phải rò rỉ nhãn, nhưng không nên phụ thuộc duy nhất vào một nguồn điểm. Năm đặc trưng kế tiếp đều là biến \code{EXT_SOURCE} hoặc tổ hợp của chúng (mạnh); \code{BUREAU_DEBT_RATIO_MAX} là biến nghiệp vụ đầu tiên ngoài nhóm điểm bên ngoài (IV $=0{,}146$, trung bình).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rlrll}
+\toprule
+Hạng & Đặc trưng & IV & Mức (Siddiqi) & Loại \\
+\midrule
+1 & \code{EXT_SOURCE_MEAN} & 0{,}6091 & đáng ngờ & số \\
+2 & \code{EXT2_EXT3_INTERACTION} & 0{,}4834 & mạnh & số \\
+3 & \code{EXT_SOURCE_MIN} & 0{,}4657 & mạnh & số \\
+4 & \code{EXT_SOURCE_MAX} & 0{,}4434 & mạnh & số \\
+5 & \code{EXT_SOURCE_3} & 0{,}3296 & mạnh & số \\
+6 & \code{EXT_SOURCE_2} & 0{,}3030 & mạnh & số \\
+7 & \code{EXT1_EXT2_INTERACTION} & 0{,}2184 & trung bình & số \\
+8 & \code{EXT_SOURCE_1} & 0{,}1512 & trung bình & số \\
+9 & \code{EXT_CREDIT_RATIO} & 0{,}1496 & trung bình & số \\
+10 & \code{BUREAU_DEBT_RATIO_MAX} & 0{,}1462 & trung bình & số \\
+\bottomrule
+\end{tabular}
+\caption{Mười đặc trưng có IV cao nhất, tính trên phần train (nguồn: \code{04b_woe_iv.ipynb}, \code{artifacts/v2/iv_table.csv}).}
+\label{tab:ivtop}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{Images/woe/iv_top20.png}
+\caption{Hai mươi đặc trưng có IV cao nhất trên phần train. Đường đứt là các ngưỡng Siddiqi 0{,}02 / 0{,}10 / 0{,}30 / 0{,}50.}
+\label{fig:ivtop20}
+\end{figure}
+
+Trên 297 đặc trưng: 1 đáng ngờ, 5 mạnh, 12 trung bình, 155 yếu, 124 vô ích. Thứ hạng IV (đơn biến) tương quan Spearman $0{,}65$ với gain của LightGBM và $0{,}60$ với mean $|\mathrm{SHAP}|$ trên một mẫu 800 hồ sơ train; gain và SHAP (cùng mô hình) tương quan rất cao ($0{,}96$). Một số biến IV cao nhưng thứ hạng SHAP thấp hơn (ví dụ \code{EXT2_EXT3_INTERACTION}) vì mô hình đã dùng \code{EXT_SOURCE_MEAN} làm đại diện.
+
+Bin phân vị của \code{AMT_INCOME_TOTAL} tự gói giá trị cực trị (max $1{,}17\times 10^{8}$, trung vị 147{,}600 trên phần train) vào bin cao nhất, nên một điểm ngoại biên không tạo bin riêng. Bản thân thu nhập tuyệt đối có IV chỉ $0{,}011$ (vô ích theo Siddiqi): tín hiệu tài chính nằm ở các biến tỉ lệ/\textit{term} hơn là ở mức thu nhập thô. \code{ANNUITY_INCOME_PERCENT} và \code{CREDIT_INCOME_PERCENT} cũng có IV đơn biến thấp; \code{CREDIT_TERM} và \code{PAYMENT_RATE} mạnh hơn (IV $0{,}142$ và $0{,}091$).
