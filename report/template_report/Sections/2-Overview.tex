@@ -14,7 +14,7 @@ Báo cáo này trình bày toàn bộ quy trình theo tinh thần CRISP-DM~\cite
     \item Xây dựng và so sánh \textbf{năm} thuật toán (Logistic Regression, Random Forest, MLP, XGBoost, LightGBM) trong một quy trình đánh giá chống rò rỉ dữ liệu: tách tập \textit{holdout} trước mọi quyết định, tiền xử lý nằm trong \code{Pipeline}, tối ưu siêu tham số bằng cross-validation chỉ trên phần huấn luyện;
     \item Đánh giá bằng nhiều chỉ số phù hợp với dữ liệu mất cân bằng (AUC, Gini, KS, PR-AUC, F1, Precision, Recall, ma trận nhầm lẫn), hiệu chỉnh xác suất và chọn ngưỡng có cơ sở;
     \item Giải thích mô hình bằng gain importance, permutation importance và SHAP~\cite{lundberg2017shap};
-    \item Xây dựng ứng dụng demo bằng Streamlit~\cite{streamlit}: nhập/sửa hồ sơ $\rightarrow$ xác suất vỡ nợ $\rightarrow$ điểm tín dụng mô phỏng $\rightarrow$ quyết định $\rightarrow$ giải thích SHAP.
+    \item Xây dựng ứng dụng demo bằng Streamlit~\cite{streamlit} với \textbf{hai chế độ}: khách holdout (what-if) và form hồ sơ mới (thin-file). Không nhận file CSV. Cả hai chế độ ra xác suất vỡ nợ $\rightarrow$ điểm tín dụng mô phỏng $\rightarrow$ quyết định $\rightarrow$ giải thích SHAP.
 \end{itemize}
 
 \subsection{Phạm vi và nguyên tắc trình bày}

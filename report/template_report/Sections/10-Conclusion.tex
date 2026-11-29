@@ -8,11 +8,11 @@ Quy trình mô hình hoá được thiết kế chống rò rỉ: tách 20\% hol
 \subsection{Hạn chế}
 \begin{itemize}
     \item Chưa khai thác hai bảng \code{bureau_balance} và \code{credit_card_balance}.
-    \item Ngân sách tuning không đồng đều giữa các mô hình (LGBM 50 trial, XGB 20 trial, RF 12 cấu hình, LogReg/MLP không tune), nên so sánh với LogReg/MLP là so với đường cơ sở chứ không phải phiên bản tốt nhất của chúng.
+    \item Ngân sách tuning không đồng đều: LightGBM 50 trial, XGBoost chỉ 20 trial, RF 12 cấu hình, LogReg/MLP không tune. File \code{optuna_xgb_trials.csv} còn một bản ghi \texttt{FAIL} (trial 18) từ lần chạy bị gián đoạn; 16 trial hoàn thành và 4 bị prune. So sánh hai mô hình boosting vì vậy không hoàn toàn cùng điều kiện tuning, và so sánh với LogReg/MLP là so với đường cơ sở chứ không phải phiên bản tốt nhất của chúng.
     \item Thí nghiệm chọn đặc trưng dùng danh sách chọn từ mô hình fit trên toàn bộ train part nên điểm OOF của bản rút gọn hơi lạc quan.
     \item Tỉ lệ chi phí FN:FP là giả định, không có trong dữ liệu; ngưỡng quyết định thay đổi theo giả định này.
     \item Thang điểm 300--850 là mô phỏng; chưa kiểm tra độ ổn định theo thời gian (PSI) vì dữ liệu không có mốc thời gian nộp hồ sơ.
-    \item Ứng dụng chỉ chấm các khách có sẵn trong mẫu holdout.
+    \item Ứng dụng có hai chế độ, nhưng chế độ hồ sơ mới là khách thin-file (lịch sử để trống, phần còn lại dùng trung vị/mode train), không thay cho hồ sơ đầy đủ lịch sử.
 \end{itemize}
 
 \subsection{Hướng phát triển}
@@ -20,5 +20,5 @@ Quy trình mô hình hoá được thiết kế chống rò rỉ: tách 20\% hol
     \item Mở rộng đặc trưng sang \code{bureau_balance}, \code{credit_card_balance}, thêm đặc trưng xu hướng theo thời gian;
     \item Tune Logistic Regression và MLP với cùng ngân sách, thử chọn đặc trưng lồng trong CV (nested) để có ước lượng không lạc quan;
     \item Đánh giá độ công bằng (fairness) theo giới tính/độ tuổi, vì các biến này có tín hiệu mạnh trong EDA nhưng nhạy cảm về pháp lý trong chấm điểm tín dụng;
-    \item Cho phép app nhận hồ sơ mới và đóng gói thành API.
+    \item Đóng gói ứng dụng thành API; mở rộng form hồ sơ mới để nhập thêm lịch sử tín dụng khi có.
 \end{itemize}

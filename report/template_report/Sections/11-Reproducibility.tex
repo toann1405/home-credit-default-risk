@@ -29,10 +29,12 @@ src/train.py                Holdout, tuning, 5-fold OOF, fit cuối, checkpoint
 Môi trường: Python 3.10 (conda env \code{home-credit}) với các phiên bản ghim trong \code{requirements.txt} (pandas 2.3.3, scikit-learn 1.7.2, LightGBM 4.6.0, XGBoost 3.2.0, Optuna 4.8.0, SHAP 0.49.1, Streamlit 1.56.0). Mọi bước dùng \code{random_state = 42}. Các lệnh chạy lại toàn bộ (từ thư mục gốc repo):
 {\footnotesize
 \begin{verbatim}
-python -m src.run_features                 # tạo đặc trưng -> data/processed/
-python -m src.train --fs --n-jobs 6        # huấn luyện, có checkpoint
+python -m src.run_features                 # tạo đặc trưng -> data/processed/; log: logs/features.log
+python -m src.train --fs --n-jobs 6        # huấn luyện, có checkpoint; log: logs/train.log
+# kiểm tra mã nhanh (không dùng số liệu): python -m src.train --fs --smoke
+#   (ghi vào artifacts/smoke/, không ghi đè artifacts/; không còn cờ --version)
 # notebook 04 -> 04b -> 05 -> 06 -> 07
-python -m src.app_input   # app_defaults.json cho chế độ Hồ sơ mới
+python -m src.app_input   # artifacts/app_defaults.json cho chế độ Hồ sơ mới
 python -m streamlit run app/streamlit_app.py
 \end{verbatim}
 }
