@@ -18,7 +18,7 @@ Dự án khai phá dữ liệu dự đoán rủi ro vỡ nợ (Default Risk) c�
 │   └── streamlit_app.py           # Demo: holdout what-if + form hồ sơ mới
 ├── data/
 │   ├── raw/                       # CSV gốc từ Kaggle (không push lên Git)
-│   └── processed/                 # Parquet đặc trưng do src.run_features tạo (*_v2.parquet, .gitignore)
+│   └── processed/                 # Parquet đặc trưng do src.run_features tạo (`*_engineered.parquet`, .gitignore)
 ├── notebooks/
 │   ├── 01_eda_application.ipynb
 │   ├── 02_eda_bureau.ipynb
@@ -68,11 +68,11 @@ Parquet đã xử lý, model, dự đoán OOF/holdout và log khá nặng nên *
 Mọi lệnh chạy từ thư mục gốc repo, trong env `home-credit`.
 
 ```bash
-# 1. Tạo đặc trưng                                       log: logs/features_v2.log
+# 1. Tạo đặc trưng                                       log: logs/features.log
 python -m src.run_features
 
 # 2. Huấn luyện (chạy lâu: Optuna XGB 20 trial + RandomizedSearchCV RF 12 vòng + 5-fold 5 mô hình + chọn đặc trưng)
-#    LightGBM dùng lại tham số đã tune trong artifacts/v2/best_params.json.
+#    LightGBM dùng lại tham số đã tune trong artifacts/best_params.json.
 #    RF: nếu best_params.json đã có khóa rf thì bỏ qua bước tìm kiếm (muốn tune lại: xóa khóa đó).
 #    Có checkpoint: bị dừng giữa chừng thì chạy lại ĐÚNG lệnh này, mô hình đã xong sẽ được bỏ qua.
 powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
@@ -81,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
 #    (kiểm tra code nhanh, không dùng số liệu: python -m src.train --fs --smoke)
 
 # 3. Notebook 04 → 04b (WoE/IV) → 05 → 06 (tạo scoring_config.json, calibrator) → 07 (SHAP, mẫu cho app)
-#    python -m src.app_input   # tạo artifacts/v2/app_defaults.json (cần cho chế độ Hồ sơ mới)
+#    python -m src.app_input   # tạo artifacts/app_defaults.json (cần cho chế độ Hồ sơ mới)
 
 # 4. Ứng dụng (phải dùng env home-credit vì model LightGBM cần gói lightgbm)
 conda activate home-credit
@@ -92,7 +92,7 @@ python -m streamlit run app/streamlit_app.py
 
 ## Kết quả
 
-Số liệu lấy từ `artifacts/v2/metrics_summary.json` sau lần huấn luyện `python -m src.train --fs --n-jobs 6` (xong 00:21:52, 28/11/2026, UTC+7). Tập: 246.008 train / 61.503 holdout, 297 đặc trưng (đã bỏ 20 cột thiếu > 60% trên phần train). Ngưỡng F1 chọn trên OOF rồi áp nguyên lên holdout.
+Số liệu lấy từ `artifacts/metrics_summary.json` sau lần huấn luyện `python -m src.train --fs --n-jobs 6` (xong 00:21:52, 28/11/2026, UTC+7). Tập: 246.008 train / 61.503 holdout, 297 đặc trưng (đã bỏ 20 cột thiếu > 60% trên phần train). Ngưỡng F1 chọn trên OOF rồi áp nguyên lên holdout.
 
 **Holdout**
 

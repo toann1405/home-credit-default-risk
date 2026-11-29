@@ -58,12 +58,12 @@ Hàm \code{aggregate_pos_cash()} tổng hợp số dư hằng tháng của các 
 \subsection{Hợp nhất dữ liệu và kiểm tra toàn vẹn}
 Hàm \code{merge_features()} gọi \code{create_app_features()} rồi left-join lần lượt các bảng tổng hợp theo \code{SK_ID_CURR}; khách hàng không có lịch sử ở một bảng sẽ nhận \code{NaN}. Các bảng phụ chỉ được tổng hợp \textbf{một lần} và dùng chung cho cả train và test (kết quả như nhau vì tổng hợp theo từng khách hàng), giúp tiết kiệm thời gian và RAM.
 
-Kết quả (log \code{features_v2.log}): tập train có kích thước $(307{,}511 \times 319)$, tập test $(48{,}744 \times 318)$. Thời gian chạy toàn bộ bước tạo đặc trưng đo được là 1,5 phút. Hai kiểm tra được thực hiện tự động trong script và lặp lại trong notebook 04:
+Kết quả (log \code{features.log}): tập train có kích thước $(307{,}511 \times 319)$, tập test $(48{,}744 \times 318)$. Thời gian chạy toàn bộ bước tạo đặc trưng đo được là 1,5 phút. Hai kiểm tra được thực hiện tự động trong script và lặp lại trong notebook 04:
 \begin{enumerate}
     \item Số dòng không đổi sau merge (\code{assert}), tức không làm mất hay nhân bản khách hàng;
     \item Danh sách cột của test bằng đúng danh sách cột của train trừ \code{TARGET}, cùng thứ tự (318 cột). Nếu lệch, mô hình sẽ nhận sai cột khi dự đoán.
 \end{enumerate}
-Hai file \code{train_engineered_v2.parquet} và \code{test_engineered_v2.parquet} được lưu trong \code{data/processed/}; định dạng Parquet giúp giảm dung lượng và tăng tốc đọc/ghi so với CSV.
+Hai file \code{train_engineered.parquet} và \code{test_engineered.parquet} được lưu trong \code{data/processed/}; định dạng Parquet giúp giảm dung lượng và tăng tốc đọc/ghi so với CSV.
 
 \subsection{Phân tích Weight of Evidence và Information Value}
 \label{sec:woe}
@@ -74,7 +74,7 @@ Hai file \code{train_engineered_v2.parquet} và \code{test_engineered_v2.parquet
 \]
 với làm mượt $+0{,}5$ ở mỗi bin để tránh $\ln 0$. Biến số được chia 10 bin phân vị (thiếu thành bin \code{Missing}); biến hạng mục giữ nguyên mức, nhóm mức hiếm ($<50$ quan sát) thành \code{Other}. Ngưỡng độ mạnh: IV $<0{,}02$ vô ích; {,}02$--{,}10$ yếu; {,}10$--{,}30$ trung bình; {,}30$--{,}50$ mạnh; $>0{,}50$ đáng ngờ.
 
-Bảng~\ref{tab:ivtop} liệt kê mười đặc trưng có IV cao nhất (toàn bộ 297 cột được lưu ở \code{artifacts/v2/iv_table.csv}). \code{EXT_SOURCE_MEAN} có IV $=0{,}609>0{,}50$ nên bị gắn nhãn \textit{suspicious}: đây là trung bình các điểm tín dụng bên ngoài, tín hiệu vốn đã rất mạnh và có trước thời điểm vay, không phải rò rỉ nhãn, nhưng không nên phụ thuộc duy nhất vào một nguồn điểm. Năm đặc trưng kế tiếp đều là biến \code{EXT_SOURCE} hoặc tổ hợp của chúng (mạnh); \code{BUREAU_DEBT_RATIO_MAX} là biến nghiệp vụ đầu tiên ngoài nhóm điểm bên ngoài (IV $=0{,}146$, trung bình).
+Bảng~\ref{tab:ivtop} liệt kê mười đặc trưng có IV cao nhất (toàn bộ 297 cột được lưu ở \code{artifacts/iv_table.csv}). \code{EXT_SOURCE_MEAN} có IV $=0{,}609>0{,}50$ nên bị gắn nhãn \textit{suspicious}: đây là trung bình các điểm tín dụng bên ngoài, tín hiệu vốn đã rất mạnh và có trước thời điểm vay, không phải rò rỉ nhãn, nhưng không nên phụ thuộc duy nhất vào một nguồn điểm. Năm đặc trưng kế tiếp đều là biến \code{EXT_SOURCE} hoặc tổ hợp của chúng (mạnh); \code{BUREAU_DEBT_RATIO_MAX} là biến nghiệp vụ đầu tiên ngoài nhóm điểm bên ngoài (IV $=0{,}146$, trung bình).
 
 \begin{table}[H]
 \centering
@@ -95,7 +95,7 @@ Hạng & Đặc trưng & IV & Mức (Siddiqi) & Loại \\
 10 & \code{BUREAU_DEBT_RATIO_MAX} & 0{,}1462 & trung bình & số \\
 \bottomrule
 \end{tabular}
-\caption{Mười đặc trưng có IV cao nhất, tính trên phần train (nguồn: \code{04b_woe_iv.ipynb}, \code{artifacts/v2/iv_table.csv}).}
+\caption{Mười đặc trưng có IV cao nhất, tính trên phần train (nguồn: \code{04b_woe_iv.ipynb}, \code{artifacts/iv_table.csv}).}
 \label{tab:ivtop}
 \end{table}
 

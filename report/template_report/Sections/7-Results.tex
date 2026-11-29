@@ -1,7 +1,7 @@
 \section{Kết quả và đánh giá mô hình - Results \& Evaluation}
 \label{sec:results}
 
-Mọi con số trong mục này được đọc từ \code{artifacts/v2/} (\code{metrics_summary.json}, \code{metrics_table_all.csv}, \code{timings.json}, \code{best_params.json}, \code{optuna_*_trials.csv}, \code{rf_search_results.csv}, \code{scoring_config.json}) và output của notebook 05--06. Các hình ROC/PR, KS, hiệu chỉnh, Optuna và ngưỡng chi phí được vẽ lại từ đúng các file dự đoán đó, theo cùng mã vẽ trong notebook (notebook đã \code{plt.show()} nhưng không lưu PNG).
+Mọi con số trong mục này được đọc từ \code{artifacts/} (\code{metrics_summary.json}, \code{metrics_table_all.csv}, \code{timings.json}, \code{best_params.json}, \code{optuna_*_trials.csv}, \code{rf_search_results.csv}, \code{scoring_config.json}) và output của notebook 05--06. Các hình ROC/PR, KS, hiệu chỉnh, Optuna và ngưỡng chi phí được vẽ lại từ đúng các file dự đoán đó, theo cùng mã vẽ trong notebook (notebook đã \code{plt.show()} nhưng không lưu PNG).
 
 \subsection{Kết quả tối ưu siêu tham số}
 Bảng~\ref{tab:tuneres} tóm tắt kết quả tuning. Số liệu của LightGBM: 50 trial, trong đó 25 hoàn thành và 25 bị prune, AUC 3-fold tốt nhất 0,78916 sau 69,6 phút. Với XGBoost, Optuna được đặt 20 trial; file \code{optuna_xgb_trials.csv} có 21 bản ghi vì trial 18 (\texttt{FAIL}) còn lại từ lần chạy bị gián đoạn, cộng 16 trial hoàn thành và 4 bị prune. AUC 3-fold tốt nhất là 0,78811 tại trial 20, sau 105,9 phút. RandomizedSearchCV của Random Forest duyệt 12 cấu hình $\times$ 3 fold, AUC 3-fold tốt nhất 0,76595 sau 43,5 phút. Đây là điểm \textit{tuning} (có early stopping trên fold validation với boosting), chỉ dùng để chọn tham số.

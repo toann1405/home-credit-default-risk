@@ -30,7 +30,7 @@ SHAP~\cite{lundberg2017shap} phân rã mỗi dự đoán thành tổng đóng g�
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.72\linewidth]{Images/xai/shap_beeswarm.png}
-\caption{SHAP beeswarm (top 20, cộng phần còn lại) trên 3.000 dòng holdout. Các PNG SHAP trong báo cáo được xuất lại bằng đúng mã notebook 07 (cùng \code{random\_state}, 3.000 dòng) sau \texttt{plt.close()}, vì file gốc trong \code{artifacts/v2/figures/} bị chồng lên hình permutation do notebook không đóng figure trước khi vẽ SHAP.}
+\caption{SHAP beeswarm (top 20, cộng phần còn lại) trên 3.000 dòng holdout. Các PNG SHAP trong báo cáo được xuất lại bằng đúng mã notebook 07 (cùng \code{random\_state}, 3.000 dòng) sau \texttt{plt.close()}, vì file gốc trong \code{artifacts/figures/} bị chồng lên hình permutation do notebook không đóng figure trước khi vẽ SHAP.}
 \label{fig:beeswarm}
 \end{figure}
 Trên beeswarm, \code{EXT_SOURCE_MEAN} (rồi \code{EXT_SOURCE_MAX}/\code{MIN}/\code{EXT_SOURCE_3}) có hướng rất rõ: giá trị thấp (màu xanh) đẩy log-odds vỡ nợ lên, giá trị cao (màu đỏ) kéo xuống --- đúng insight EDA rằng điểm bên ngoài thấp gắn với rủi ro cao. \code{BUREAU_DEBT_RATIO_MAX} cao làm tăng rủi ro. \code{CREDIT_DOWNPAYMENT} cao kéo rủi ro xuống. \code{POS_LATEST_CNT_INSTALMENT_FUTURE_SUM} lớn (còn nhiều kỳ phải trả) tăng rủi ro. Các biến hạng mục (\code{CODE_GENDER}, \code{ORGANIZATION_TYPE}, \code{NAME_EDUCATION_TYPE}, \code{FLAG_OWN_CAR}, \code{NAME_FAMILY_STATUS}) đứng cao về $|$SHAP$|$ trung bình nhưng không tô màu liên tục; thứ hạng SHAP của \code{CODE_GENDER} gần với permutation (hạng 2) hơn là với gain (hạng 20). \code{CREDIT_TERM} và \code{PREV_SIMPLE_INTEREST_MAX} cũng nằm trong nhóm đóng góp lớn, nhất quán với EDA về kỳ hạn và lãi suất/sản phẩm vay trước đó.

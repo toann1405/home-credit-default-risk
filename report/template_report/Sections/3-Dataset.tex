@@ -6,7 +6,7 @@ Dữ liệu được lấy từ cuộc thi Home Credit Default Risk trên Kaggle
 Bộ dữ liệu gốc gồm nhiều bảng liên quan đến các khía cạnh khác nhau của lịch sử tín dụng. Trong phạm vi dự án, nhóm sử dụng \code{application_train.csv} làm bảng trung tâm và khai thác thêm \textbf{bốn} bảng phụ là \code{bureau.csv}, \code{installments_payments.csv}, \code{previous_application.csv} và \code{POS_CASH_balance.csv}. Hai bảng \code{bureau_balance.csv} và \code{credit_card_balance.csv} chưa được sử dụng (xem phần Hạn chế). Tập \code{application_test.csv} không có nhãn, chỉ được dùng để kiểm tra rằng pipeline đặc trưng sinh ra đúng cùng một cấu trúc cột như tập huấn luyện.
 
 \subsection{Cấu trúc dữ liệu}
-Bảng~\ref{tab:tables} tóm tắt quy mô và vai trò của các bảng. Kích thước được đọc từ log của job tạo đặc trưng (\code{logs/features_v2.log}) và notebook \code{01_eda_application.ipynb}.
+Bảng~\ref{tab:tables} tóm tắt quy mô và vai trò của các bảng. Kích thước được đọc từ log của job tạo đặc trưng (\code{logs/features.log}) và notebook \code{01_eda_application.ipynb}.
 
 \begin{table}[H]
 \centering
@@ -53,7 +53,7 @@ Xét về mặt nghiệp vụ, năm bảng trên bổ sung cho nhau: \code{appli
 Quy trình được tách thành các lớp rõ ràng để vừa thuận tiện phân tích, vừa dễ kiểm soát rò rỉ dữ liệu (Hình~\ref{fig:pipeline}):
 \begin{enumerate}
     \item \textbf{EDA theo từng bảng} trong các notebook \code{01_eda_application.ipynb}, \code{02_eda_bureau.ipynb}, \code{03_eda_installments.ipynb}: hiểu bài toán, phát hiện vấn đề dữ liệu và tín hiệu rủi ro.
-    \item \textbf{Xây dựng đặc trưng} trong module \code{src/build_features.py}, chạy bằng script \code{python -m src.run_features}. Kết quả là hai file \code{train_engineered_v2.parquet} và \code{test_engineered_v2.parquet} trong \code{data/processed/} (hậu tố \code{_v2} chỉ là nhãn tên file nội bộ). Notebook \code{04_feature_engineering.ipynb} đọc lại để trình bày và kiểm tra.
+    \item \textbf{Xây dựng đặc trưng} trong module \code{src/build_features.py}, chạy bằng script \code{python -m src.run_features}. Kết quả là hai file \code{train_engineered.parquet} và \code{test_engineered.parquet} trong \code{data/processed/}. Notebook \code{04_feature_engineering.ipynb} đọc lại để trình bày và kiểm tra.
     \item \textbf{Huấn luyện và đánh giá} bằng script \code{python -m src.train}: tách holdout, lọc cột, tiền xử lý trong \code{Pipeline}, tối ưu siêu tham số, 5-fold OOF, fit cuối, chấm holdout. Notebook \code{05_modeling.ipynb} đọc kết quả.
     \item \textbf{Đánh giá chi tiết, hiệu chỉnh xác suất và thang điểm} (\code{06_evaluation.ipynb}); \textbf{giải thích mô hình} (\code{07_explainability.ipynb}); \textbf{ứng dụng demo} (\code{app/streamlit_app.py}).
 \end{enumerate}
