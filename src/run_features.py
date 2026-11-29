@@ -2,7 +2,7 @@
 Chạy toàn bộ Feature Engineering và lưu parquet (dùng cho job chạy nền có log).
 
 Chạy:  python -m src.run_features
-Log :  <OUTPUT_ROOT>/logs/features_v2.log  (v2 = nhãn nội bộ)
+Log :  <OUTPUT_ROOT>/logs/features.log
 
 Vì sao là script thay vì chạy trong notebook?
 Đọc ~1,7 GB CSV và aggregate hàng chục triệu dòng mất nhiều phút; chạy nền bằng
@@ -34,7 +34,7 @@ def setup_logger(name: str) -> logging.Logger:
 
 
 def main():
-    log = setup_logger('features_v2')
+    log = setup_logger('features')
     t0 = time.time()
 
     raw = config.RAW_DIR
@@ -43,7 +43,7 @@ def main():
     # Đọc từng bảng phụ -> aggregate -> giải phóng RAM ngay (laptop 16 GB)
     steps = [
         ('bureau.csv', aggregate_bureau, {}),
-        ('installments_payments.csv', aggregate_installments, {'version': 'v2'}),
+        ('installments_payments.csv', aggregate_installments, {}),
         ('previous_application.csv', aggregate_previous, {}),
         ('POS_CASH_balance.csv', aggregate_pos_cash, {}),
     ]
@@ -59,10 +59,10 @@ def main():
 
     for split in ('train', 'test'):
         app = pd.read_csv(raw / f'application_{split}.csv')
-        merged = merge_features(app, tables, version='v2')
+        merged = merge_features(app, tables)
         assert len(merged) == len(app), f'{split}: số dòng bị thay đổi sau merge!'
-        merged.to_parquet(config.processed_path(split, 'v2'), index=False)
-        log.info('Saved %s v2 shape=%s', split, merged.shape)
+        merged.to_parquet(config.processed_path(split), index=False)
+        log.info('Saved %s shape=%s', split, merged.shape)
         if split == 'train':
             train_cols = list(merged.columns)
         else:
@@ -74,7 +74,7 @@ def main():
     expected = [c for c in train_cols if c != config.TARGET]
     assert test_cols == expected, 'Cột test khác cột train (trừ TARGET)!'
     log.info('Column check passed: test == train - TARGET (%d cols)', len(test_cols))
-    log.info('DONE features v2 in %.1f min', (time.time() - t0) / 60)
+    log.info('DONE features in %.1f min', (time.time() - t0) / 60)
 
 
 if __name__ == '__main__':

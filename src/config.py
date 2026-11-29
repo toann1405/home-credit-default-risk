@@ -21,7 +21,7 @@ RAW_DIR = REPO_ROOT / "data" / "raw"
 DEFAULT_OUTPUT_ROOT = str(REPO_ROOT)  # để chung trong repo cho dễ quản lý
 OUTPUT_ROOT = Path(os.environ.get("HC_OUTPUT_ROOT", DEFAULT_OUTPUT_ROOT))
 
-PROCESSED_DIR = REPO_ROOT / "data" / "processed"   # train/test_engineered_v2.parquet, để chung trong repo (đã .gitignore)
+PROCESSED_DIR = REPO_ROOT / "data" / "processed"   # train/test_engineered.parquet, để chung trong repo (đã .gitignore)
 ARTIFACTS_DIR = OUTPUT_ROOT / "artifacts"   # model, OOF, holdout, config cho app
 LOGS_DIR = OUTPUT_ROOT / "logs"             # log của các job chạy nền
 
@@ -31,14 +31,18 @@ TARGET = "TARGET"
 ID_COL = "SK_ID_CURR"
 
 
-def processed_path(split: str, version: str) -> Path:
-    """Đường dẫn parquet đặc trưng, ví dụ processed_path('train', 'v2') (v2 = nhãn nội bộ)."""
-    return PROCESSED_DIR / f"{split}_engineered_{version}.parquet"
+def processed_path(split: str) -> Path:
+    """Đường dẫn parquet đặc trưng, ví dụ processed_path('train')."""
+    return PROCESSED_DIR / f"{split}_engineered.parquet"
 
 
-def artifacts_dir(version: str) -> Path:
-    """Thư mục artifact của một lần huấn luyện, ví dụ artifacts/v2 (bản chạy thử: v2_smoke)."""
-    return ARTIFACTS_DIR / version
+def artifacts_dir() -> Path:
+    """Thư mục artifact của lần huấn luyện (models, OOF, checkpoint, Optuna).
+
+    Bản chạy thử (`python -m src.train --smoke`) ghi vào artifacts/smoke/
+    để không ghi đè bản chính.
+    """
+    return ARTIFACTS_DIR
 
 
 def ensure_dirs() -> None:

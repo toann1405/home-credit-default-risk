@@ -4,12 +4,11 @@ import warnings
 warnings.filterwarnings('ignore')
 
 
-def create_app_features(df, version="v2"):
+def create_app_features(df):
     """
     Tạo các features bổ sung (Domain features) cho bảng application.
 
-    Mặc định (version="v2") có thêm CREDIT_DOWNPAYMENT (xem cuối hàm); tham số
-    version chỉ là nhãn nội bộ, quy trình hiện tại luôn dùng "v2".
+    Có thêm CREDIT_DOWNPAYMENT (xem cuối hàm).
     """
     df = df.copy()
     
@@ -69,13 +68,12 @@ def create_app_features(df, version="v2"):
     df['SOCIAL_DEF_30_RATIO'] = df['DEF_30_CNT_SOCIAL_CIRCLE'] / (df['OBS_30_CNT_SOCIAL_CIRCLE'] + 1e-5)
     df['SOCIAL_DEF_60_RATIO'] = df['DEF_60_CNT_SOCIAL_CIRCLE'] / (df['OBS_60_CNT_SOCIAL_CIRCLE'] + 1e-5)
 
-    if version == "v2":
-        # Khoản "tự trả trước": giá hàng hoá trừ số tiền vay. Ý tưởng lấy từ writeup hạng 1
-        # cuộc thi Home Credit (credit_downpayment). Người tự bỏ tiền nhiều thường ít rủi ro hơn.
-        # Lưu ý: credit/annuity và credit/goods_price trong writeup TRÙNG với CREDIT_TERM và
-        # nghịch đảo của GOODS_PRICE_CREDIT_RATIO đã có, nên không thêm lại (tránh cột trùng
-        # làm "chia" importance giữa các bản sao).
-        df['CREDIT_DOWNPAYMENT'] = df['AMT_GOODS_PRICE'] - df['AMT_CREDIT']
+    # Khoản "tự trả trước": giá hàng hoá trừ số tiền vay. Ý tưởng lấy từ writeup hạng 1
+    # cuộc thi Home Credit (credit_downpayment). Người tự bỏ tiền nhiều thường ít rủi ro hơn.
+    # Lưu ý: credit/annuity và credit/goods_price trong writeup TRÙNG với CREDIT_TERM và
+    # nghịch đảo của GOODS_PRICE_CREDIT_RATIO đã có, nên không thêm lại (tránh cột trùng
+    # làm "chia" importance giữa các bản sao).
+    df['CREDIT_DOWNPAYMENT'] = df['AMT_GOODS_PRICE'] - df['AMT_CREDIT']
 
     return df
 
@@ -164,12 +162,12 @@ def aggregate_bureau(bureau_df):
     
     return bureau_agg
 
-def aggregate_installments(install_df, version="v2"):
+def aggregate_installments(install_df):
     """
     Gộp dữ liệu từ bảng Installments Payments.
     Đã tối ưu tốc độ và tích hợp insight cờ đỏ từ EDA.
 
-    version="v2" thêm đặc trưng theo cửa sổ thời gian (xem _installment_window_features).
+    Thêm đặc trưng theo cửa sổ thời gian (xem _installment_window_features).
     """
     df = install_df.copy()
     
@@ -215,9 +213,8 @@ def aggregate_installments(install_df, version="v2"):
     
     install_agg = install_agg.reset_index()
 
-    if version == "v2":
-        window_agg = _installment_window_features(df)
-        install_agg = install_agg.merge(window_agg, on='SK_ID_CURR', how='left')
+    window_agg = _installment_window_features(df)
+    install_agg = install_agg.merge(window_agg, on='SK_ID_CURR', how='left')
 
     # Trả về SK_ID_CURR dạng cột để dễ merge
     return install_agg
@@ -388,7 +385,7 @@ def aggregate_pos_cash(pos_df):
     return agg.reset_index()
 
 
-def merge_features(app_df, agg_tables, version="v2"):
+def merge_features(app_df, agg_tables):
     """
     Ghép đặc trưng application với các bảng đã aggregate (left join theo SK_ID_CURR).
 
@@ -398,7 +395,7 @@ def merge_features(app_df, agg_tables, version="v2"):
     nên chỉ cần tính 1 lần rồi ghép cho cả train và test — nhanh hơn, ít RAM hơn.
     Left join giữ nguyên số dòng; khách không có lịch sử sẽ nhận NaN.
     """
-    merged = create_app_features(app_df, version=version)
+    merged = create_app_features(app_df)
     for table in agg_tables:
         merged = merged.merge(table, on='SK_ID_CURR', how='left')
     return merged

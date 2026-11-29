@@ -1,7 +1,7 @@
 """Ghép hồ sơ mới (thin-file) thành đúng vector đặc trưng của mô hình.
 
 Giá trị mặc định (trung vị / mode) được tính trên phần train, loại holdout,
-rồi lưu vào artifacts/v2/app_defaults.json — không hard-code số.
+rồi lưu vào artifacts/app_defaults.json — không hard-code số.
 Đặc trưng lịch sử (BUREAU_*/PREV_*/POS_*/INSTAL_*) luôn để NaN, trừ khi
 caller chủ động truyền vào (không dùng trong chế độ form thủ công).
 """
@@ -44,12 +44,12 @@ def is_history_feature(name: str) -> bool:
     return name.startswith(HISTORY_PREFIXES)
 
 
-def default_path(version: str = "v2") -> Path:
-    return config.artifacts_dir(version) / "app_defaults.json"
+def default_path() -> Path:
+    return config.artifacts_dir() / "app_defaults.json"
 
 
-def load_defaults(version: str = "v2") -> dict:
-    path = default_path(version)
+def load_defaults() -> dict:
+    path = default_path()
     if not path.exists():
         raise FileNotFoundError(
             f"Không thấy {path}. Hãy chạy: python -m src.app_input"
@@ -57,7 +57,7 @@ def load_defaults(version: str = "v2") -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def build_app_defaults(version: str = "v2") -> dict:
+def build_app_defaults() -> dict:
     """Tính trung vị (số) / mode (hạng mục) trên application_train, loại holdout."""
     holdout = set(json.loads((config.ARTIFACTS_DIR / "holdout_ids.json").read_text()))
     raw_path = config.RAW_DIR / "application_train.csv"
@@ -93,7 +93,7 @@ def build_app_defaults(version: str = "v2") -> dict:
         "kinds": kinds,
         "choices": choices,
     }
-    out = default_path(version)
+    out = default_path()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return payload
@@ -116,7 +116,6 @@ def build_new_applicant_features(
     overrides: dict,
     defaults: dict | None = None,
     feature_names: list[str] | None = None,
-    version: str = "v2",
 ) -> pd.DataFrame:
     """
     Tạo một dòng đặc trưng cho hồ sơ mới (thin-file).
@@ -126,10 +125,10 @@ def build_new_applicant_features(
     EXT_SOURCE_* = None nghĩa là không có (NaN).
     """
     if defaults is None:
-        defaults = load_defaults(version)
+        defaults = load_defaults()
     if feature_names is None:
         feature_names = json.loads(
-            (config.artifacts_dir(version) / "feature_names.json").read_text()
+            (config.artifacts_dir() / "feature_names.json").read_text()
         )
 
     row = {col: _as_default_value(val) for col, val in defaults["values"].items()}
@@ -163,9 +162,9 @@ def build_new_applicant_features(
         if col in defaults.get("kinds", {}) and defaults["kinds"][col] == "numeric":
             raw[col] = pd.to_numeric(raw[col], errors="coerce")
 
-    app_fe = create_app_features(raw, version="v2")
+    app_fe = create_app_features(raw)
 
-    cat_path = config.artifacts_dir(version) / 'categorical_features.json'
+    cat_path = config.artifacts_dir() / 'categorical_features.json'
     cat_spec = json.loads(cat_path.read_text(encoding='utf-8')) if cat_path.exists() else {}
 
     out = pd.DataFrame(index=app_fe.index)

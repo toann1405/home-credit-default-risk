@@ -25,12 +25,12 @@ Thiết kế đánh giá (để không "tự lừa mình"):
 
 Checkpoint (chạy lại không mất công):
 - Mỗi mô hình xong (5-fold OOF + fit cuối + dự đoán holdout) được lưu ngay vào
-  artifacts/<version>/checkpoints/<model>/ (oof.npy, holdout.npy, model.joblib,
+  artifacts/checkpoints/<model>/ (oof.npy, holdout.npy, model.joblib,
   _DONE.json chứa metric từng fold + thời gian). Ghi vào thư mục tạm <model>.partial
   rồi mới đổi tên, nên job bị dừng giữa chừng không để lại checkpoint dở.
 - Chạy lại: mô hình nào đã có _DONE.json (và khớp dữ liệu + tham số) thì bỏ qua.
   --no-resume để chạy lại tất cả mô hình.
-- Optuna lưu study vào artifacts/<version>/optuna.db (SQLite): trial đã chạy không mất,
+- Optuna lưu study vào artifacts/optuna.db (SQLite): trial đã chạy không mất,
   chạy lại chỉ chạy nốt số trial còn thiếu. Muốn tune lại từ đầu: xoá optuna.db.
 - Thí nghiệm chọn đặc trưng đọc mô hình LGBM từ checkpoint.
 """
@@ -74,9 +74,9 @@ DONE_FILE = '_DONE.json'
 # ----------------------------------------------------------------------------------
 # Dữ liệu
 # ----------------------------------------------------------------------------------
-def load_split(version: str, log):
-    df = pd.read_parquet(config.processed_path('train', version))
-    log.info('Loaded train %s shape=%s', version, df.shape)
+def load_split(log):
+    df = pd.read_parquet(config.processed_path('train'))
+    log.info('Loaded train shape=%s', df.shape)
 
     # Danh sách ID holdout lưu một lần (artifacts/holdout_ids.json), mọi lần chạy dùng lại đúng nhóm này
     holdout_file = config.ARTIFACTS_DIR / 'holdout_ids.json'
@@ -367,7 +367,7 @@ def model_params(pipe) -> dict:
 
 class Checkpoints:
     """
-    artifacts/<version>/checkpoints/<model>/
+    artifacts/checkpoints/<model>/
         oof.npy, holdout.npy   dự đoán OOF (phần train) và holdout
         model.joblib           Pipeline đã fit trên toàn bộ phần train
         _DONE.json             dấu hoàn thành + fingerprint + metric từng fold + thời gian
@@ -489,7 +489,6 @@ def rf_search_minutes(out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--version', default='v2', help='nhãn nội bộ của bộ đặc trưng (tên file parquet)')
     ap.add_argument('--tune-models', default='xgb,rf',
                     help='mô hình cần tune: lgbm/xgb dùng Optuna, rf dùng RandomizedSearchCV; '
                          'còn lại lấy từ best_params.json (RF bỏ qua nếu đã có khóa rf)')
@@ -510,14 +509,13 @@ def main():
         args.n_iter_rf = 2
 
     config.ensure_dirs()
-    suffix = '_smoke' if args.smoke else ''
-    out = config.artifacts_dir(args.version + suffix)
+    out = (config.ARTIFACTS_DIR / 'smoke') if args.smoke else config.artifacts_dir()
     (out / 'models').mkdir(parents=True, exist_ok=True)
-    log = setup_logger(f'train_{args.version}{suffix}')
+    log = setup_logger('train_smoke' if args.smoke else 'train')
     log.info('START args=%s', vars(args))
     t_all = time.time()
 
-    X_tr, y_tr, id_tr, X_ho, y_ho, id_ho, dropped = load_split(args.version, log)
+    X_tr, y_tr, id_tr, X_ho, y_ho, id_ho, dropped = load_split(log)
     if args.smoke:
         X_tr, y_tr, id_tr = X_tr.iloc[:20000], y_tr[:20000], id_tr[:20000]
         X_ho, y_ho, id_ho = X_ho.iloc[:5000], y_ho[:5000], id_ho[:5000]
@@ -586,7 +584,7 @@ def main():
     timings['this_run_total_min'] = (time.time() - t_all) / 60
     (out / 'timings.json').write_text(json.dumps(timings, indent=2))
     log.info('Timings (min): %s', {k: round(v, 1) for k, v in timings.items()})
-    log.info('DONE train %s', args.version + suffix)
+    log.info('DONE train%s', ' smoke' if args.smoke else '')
 
 
 if __name__ == '__main__':

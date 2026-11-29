@@ -14,4 +14,4 @@ logs/
 outputs/
 
 # Parquet đặc trưng sinh lại được bằng python -m src.run_features (nặng, không commit)
-data/processed/*_v2.parquet
+data/processed/*.parquet

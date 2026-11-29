@@ -28,7 +28,7 @@ from src.build_features import create_app_features              # noqa: E402
 from src.pipelines import to_category                           # noqa: E402
 from src.scoring import decision_band, pd_to_score              # noqa: E402
 
-ART = config.artifacts_dir('v2')
+ART = config.artifacts_dir()
 
 EDITABLE = [
     ('AMT_INCOME_TOTAL', 'Thu nhập năm', 'money'),
@@ -69,7 +69,7 @@ def load_artifacts():
 
 def build_row(raw_row: pd.Series, feat_row: pd.Series, features: list) -> pd.DataFrame:
     """Tính lại đặc trưng application từ hồ sơ đã sửa, giữ nguyên lịch sử."""
-    app_fe = create_app_features(raw_row.to_frame().T.reset_index(names=config.ID_COL), version='v2')
+    app_fe = create_app_features(raw_row.to_frame().T.reset_index(names=config.ID_COL))
     row = feat_row.to_frame().T.copy()
     for col in app_fe.columns:
         if col in row.columns and col != config.ID_COL:
