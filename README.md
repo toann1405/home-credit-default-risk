@@ -79,8 +79,11 @@ powershell -ExecutionPolicy Bypass -File scripts\run_training.ps1
 
 # 3. Notebook 04 → 05 → 06 (tạo scoring_config.json, calibrator) → 07 (SHAP, mẫu cho app)
 
-# 4. Ứng dụng
-streamlit run app/streamlit_app.py
+# 4. Ứng dụng (phải dùng env home-credit vì model LightGBM cần gói lightgbm)
+conda activate home-credit
+python -m streamlit run app/streamlit_app.py
+#    hoặc: powershell -ExecutionPolicy Bypass -File scripts\run_app.ps1
+#    Đừng chạy streamlit từ Anaconda base (thiếu lightgbm). Không liên quan đến việc chuyển repo sang ổ D.
 ```
 
 ## Kết quả

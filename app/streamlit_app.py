@@ -41,7 +41,19 @@ EDITABLE = [
 
 @st.cache_resource
 def load_artifacts():
-    pipe = joblib.load(ART / 'models' / 'lgbm.joblib')
+    try:
+        pipe = joblib.load(ART / 'models' / 'lgbm.joblib')
+    except ModuleNotFoundError as exc:
+        # Thường xảy ra khi chạy streamlit từ Anaconda base (không có lightgbm),
+        # không liên quan đến việc chuyển repo sang ổ D.
+        st.error(
+            'Không import được LightGBM. App phải chạy bằng env **home-credit**, ví dụ: '
+            'conda activate home-credit rồi python -m streamlit run app/streamlit_app.py '
+            '(đừng dùng streamlit trên PATH nếu nó trỏ tới Anaconda base). '
+            'Lỗi này không phải do chuyển thư mục repo sang ổ D.'
+        )
+        st.exception(exc)
+        st.stop()
     calibrator = joblib.load(ART / 'models' / 'calibrator_isotonic.joblib')
     cfg = json.loads((ART / 'scoring_config.json').read_text(encoding='utf-8'))
     features = json.loads((ART / 'feature_names.json').read_text())
