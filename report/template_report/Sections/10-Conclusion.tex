@@ -1,0 +1,24 @@
+\section{Kết luận - Conclusion}
+
+\subsection{Tóm tắt kết quả đạt được}
+Trong báo cáo này, nhóm đã thực hiện quy trình khai phá dữ liệu end-to-end cho bài toán Home Credit Default Risk trên năm bảng dữ liệu: \code{application_train}, \code{bureau}, \code{installments_payments}, \code{previous_application} và \code{POS_CASH_balance}. Từ EDA, nhóm xác định được các tín hiệu rủi ro quan trọng (điểm \code{EXT_SOURCE}, lịch sử quá hạn bên ngoài, trả trễ/trả thiếu, gánh nặng nợ, số lần bị từ chối trước đây) và các vấn đề chất lượng dữ liệu (giá trị giữ chỗ 365243, giá trị thiếu, mất cân bằng lớp), rồi chuyển chúng thành 317 đặc trưng ở cấp khách hàng.
+
+Quy trình mô hình hoá được thiết kế chống rò rỉ: tách 20\% holdout trước mọi quyết định, lọc cột và tiền xử lý chỉ học từ dữ liệu huấn luyện, tối ưu siêu tham số bằng Optuna TPE (LightGBM, XGBoost) và RandomizedSearchCV (Random Forest) chỉ trên train part, đánh giá bằng 5-fold OOF và một lần chấm holdout với nhiều chỉ số. Kết quả chính: LightGBM (259 đặc trưng, chọn theo gain $>0$) đạt holdout AUC 0,7953, Gini 0,5905, KS 0,4473; LightGBM đủ 297 đặc trưng và XGBoost sát phía sau (AUC 0,7947 và 0,7936). Cả ba hơn đường cơ sở Logistic Regression (AUC 0,7794) khoảng 0,014--0,016; MLP (0,7735) và Random Forest đã tune (0,7709) đứng sau. Bản rút gọn không kém bản đủ trên holdout, nhưng điểm OOF của thí nghiệm này hơi lạc quan vì danh sách cột được chọn từ mô hình đã fit trên toàn bộ train part. Mô hình được hiệu chỉnh xác suất, giải thích bằng SHAP và đóng gói trong một ứng dụng Streamlit minh hoạ quy trình chấm điểm.
+
+\subsection{Hạn chế}
+\begin{itemize}
+    \item Chưa khai thác hai bảng \code{bureau_balance} và \code{credit_card_balance}.
+    \item Ngân sách tuning không đồng đều: LightGBM 50 trial, XGBoost chỉ 20 trial, RF 12 cấu hình, LogReg/MLP không tune. File \code{optuna_xgb_trials.csv} còn một bản ghi \texttt{FAIL} (trial 18) từ lần chạy bị gián đoạn; 16 trial hoàn thành và 4 bị prune. So sánh hai mô hình boosting vì vậy không hoàn toàn cùng điều kiện tuning, và so sánh với LogReg/MLP là so với đường cơ sở chứ không phải phiên bản tốt nhất của chúng.
+    \item Thí nghiệm chọn đặc trưng dùng danh sách chọn từ mô hình fit trên toàn bộ train part nên điểm OOF của bản rút gọn hơi lạc quan.
+    \item Tỉ lệ chi phí FN:FP là giả định, không có trong dữ liệu; ngưỡng quyết định thay đổi theo giả định này.
+    \item Thang điểm 300--850 là mô phỏng; chưa kiểm tra độ ổn định theo thời gian (PSI) vì dữ liệu không có mốc thời gian nộp hồ sơ.
+    \item Ứng dụng có hai chế độ, nhưng chế độ hồ sơ mới là khách thin-file (lịch sử để trống, phần còn lại dùng trung vị/mode train), không thay cho hồ sơ đầy đủ lịch sử.
+\end{itemize}
+
+\subsection{Hướng phát triển}
+\begin{itemize}
+    \item Mở rộng đặc trưng sang \code{bureau_balance}, \code{credit_card_balance}, thêm đặc trưng xu hướng theo thời gian;
+    \item Tune Logistic Regression và MLP với cùng ngân sách, thử chọn đặc trưng lồng trong CV (nested) để có ước lượng không lạc quan;
+    \item Đánh giá độ công bằng (fairness) theo giới tính/độ tuổi, vì các biến này có tín hiệu mạnh trong EDA nhưng nhạy cảm về pháp lý trong chấm điểm tín dụng;
+    \item Đóng gói ứng dụng thành API; mở rộng form hồ sơ mới để nhập thêm lịch sử tín dụng khi có.
+\end{itemize}

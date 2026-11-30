@@ -1,0 +1,75 @@
+\section{Giải thích mô hình - Explainability}
+\label{sec:xai}
+Notebook \code{07_explainability.ipynb} phân tích mô hình LightGBM cuối (nạp từ \code{models/lgbm.joblib}, không huấn luyện lại) theo ba góc nhìn bổ sung cho nhau.
+
+\subsection{Gain importance và split importance}
+\textbf{Gain} là tổng mức giảm hàm mất mát khi chia nhánh theo một đặc trưng; \textbf{split} là số lần đặc trưng được dùng để chia. Báo cáo dùng gain làm chỉ số chính vì split thiên vị các biến có nhiều giá trị khác nhau. Cả hai được tính trên mô hình fit bằng dữ liệu huấn luyện, nên phản ánh việc mô hình \textit{dùng} đặc trưng, không phải mức hữu ích trên dữ liệu mới.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\linewidth]{Images/xai/gain_vs_split.png}
+\caption{Top 20 đặc trưng theo gain (trái) và theo split (phải) của LightGBM (nguồn: \code{07_explainability.ipynb}, mục 1, \code{figures/gain_vs_split.png}).}
+\label{fig:gain}
+\end{figure}
+Số đặc trưng có gain $=0$ là 38 (trên 297). Top gain bị chi phối mạnh bởi nhóm điểm bên ngoài: \code{EXT_SOURCE_MEAN} đứng xa phía trên, tiếp theo là \code{EXT_SOURCE_MIN}, \code{EXT_SOURCE_MAX}, \code{ORGANIZATION_TYPE}, \code{EXT_SOURCE_3} và \code{EXT2_EXT3_INTERACTION}. Sau đó là các tín hiệu hành vi/tín dụng: \code{PREV_SIMPLE_INTEREST_MAX}, \code{BUREAU_DEBT_RATIO_MAX}, \code{CREDIT_TERM}, \code{EXT_SOURCE_2}, \code{BUREAU_DEBT_RATIO_MEAN}, \code{OCCUPATION_TYPE}, \code{GOODS_PRICE_CREDIT_RATIO}, \code{YEARS_EMPLOYED}, \code{PAYMENT_RATE}. Thứ hạng split khác hẳn: \code{ORGANIZATION_TYPE} (biến hạng mục nhiều mức) được dùng để chia hơn 1{,}000 lần, rồi đến \code{CREDIT_TERM} và \code{PREV_LAST_PRODUCT_COMBINATION} --- minh hoạ đúng thiên vị của split đối với biến nhiều giá trị. Các insight này khớp EDA ở Mục 3: điểm \code{EXT_SOURCE} thấp, gánh nặng nợ bureau cao và kỳ hạn/tỉ lệ trả nợ là tín hiệu rủi ro chính.
+
+\subsection{Permutation importance trên holdout}
+Permutation importance~\cite{breiman2001rf,sklearn_permutation} xáo trộn giá trị một cột rồi đo AUC giảm bao nhiêu. Cách này không phụ thuộc loại mô hình và được đo trên \textbf{holdout} (dữ liệu mô hình chưa thấy). Để giữ thời gian chạy hợp lý trên laptop, nhóm lấy mẫu 20{,}000 dòng holdout và lặp 3 lần cho mỗi cột; cả Pipeline (tiền xử lý + mô hình) được truyền vào nên việc xáo trộn diễn ra trên dữ liệu gốc.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{Images/xai/permutation_holdout.png}
+\caption{Top 20 đặc trưng theo mức giảm AUC khi xáo trộn trên holdout, kèm độ lệch chuẩn qua 3 lần lặp (nguồn: \code{07_explainability.ipynb}, mục 2, \code{figures/permutation_holdout.png}).}
+\label{fig:perm}
+\end{figure}
+\code{EXT_SOURCE_MEAN} vẫn đứng đầu (AUC giảm khoảng 0,0079), nhưng ngay sau đó là \code{CODE_GENDER} (khoảng 0,0042) --- chỉ đứng hạng 20 theo gain. Tiếp theo là \code{EXT_SOURCE_MIN}, \code{CREDIT_TERM}, \code{BUREAU_DEBT_RATIO_MAX}, \code{PREV_SIMPLE_INTEREST_MAX}, \code{FLAG_OWN_CAR}, \code{ORGANIZATION_TYPE} và \code{NAME_EDUCATION_TYPE}. Một số đặc trưng giao dịch gần đây (\code{POS_COUNT_MONTHS}, \code{INSTAL_AMT_PAYMENT_SUM}, \code{CREDIT_DOWNPAYMENT}) xuất hiện trong top permutation dù không đứng đầu về gain, cho thấy chúng vẫn đóng góp thông tin trên dữ liệu mới.
+
+\subsection{SHAP}
+SHAP~\cite{lundberg2017shap} phân rã mỗi dự đoán thành tổng đóng góp của từng đặc trưng dựa trên giá trị Shapley; với mô hình cây, \code{shap.TreeExplainer}~\cite{lundberg2020trees} tính chính xác và nhanh. Giá trị SHAP ở thang \textbf{log-odds của mô hình} (chưa hiệu chỉnh), dùng để so sánh mức đóng góp chứ không đọc trực tiếp như xác suất. SHAP mô tả hành vi của mô hình, \textbf{không} phải quan hệ nhân quả.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\linewidth]{Images/xai/shap_beeswarm.png}
+\caption{SHAP beeswarm (top 20, cộng phần còn lại) trên 3.000 dòng holdout. Các PNG SHAP trong báo cáo được xuất lại bằng đúng mã notebook 07 (cùng \code{random\_state}, 3.000 dòng) sau \texttt{plt.close()}, vì file gốc trong \code{artifacts/figures/} bị chồng lên hình permutation do notebook không đóng figure trước khi vẽ SHAP.}
+\label{fig:beeswarm}
+\end{figure}
+Trên beeswarm, \code{EXT_SOURCE_MEAN} (rồi \code{EXT_SOURCE_MAX}/\code{MIN}/\code{EXT_SOURCE_3}) có hướng rất rõ: giá trị thấp (màu xanh) đẩy log-odds vỡ nợ lên, giá trị cao (màu đỏ) kéo xuống --- đúng insight EDA rằng điểm bên ngoài thấp gắn với rủi ro cao. \code{BUREAU_DEBT_RATIO_MAX} cao làm tăng rủi ro. \code{CREDIT_DOWNPAYMENT} cao kéo rủi ro xuống. \code{POS_LATEST_CNT_INSTALMENT_FUTURE_SUM} lớn (còn nhiều kỳ phải trả) tăng rủi ro. Các biến hạng mục (\code{CODE_GENDER}, \code{ORGANIZATION_TYPE}, \code{NAME_EDUCATION_TYPE}, \code{FLAG_OWN_CAR}, \code{NAME_FAMILY_STATUS}) đứng cao về $|$SHAP$|$ trung bình nhưng không tô màu liên tục; thứ hạng SHAP của \code{CODE_GENDER} gần với permutation (hạng 2) hơn là với gain (hạng 20). \code{CREDIT_TERM} và \code{PREV_SIMPLE_INTEREST_MAX} cũng nằm trong nhóm đóng góp lớn, nhất quán với EDA về kỳ hạn và lãi suất/sản phẩm vay trước đó.
+
+Để phân tích cả trường hợp đúng lẫn sai, notebook vẽ SHAP waterfall cho bốn khách hàng tiêu biểu trong 3.000 dòng mẫu: (1) vỡ nợ bị bắt đúng (điểm cao nhất), (2) vỡ nợ bị bỏ sót (điểm thấp nhất), (3) khách tốt có điểm thấp nhất, (4) khách tốt bị báo động nhầm (điểm cao nhất).
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}
+\centering
+\includegraphics[width=\linewidth]{Images/xai/shap_waterfall_0.png}
+\caption{Vỡ nợ bị bắt đúng: \code{SK_ID_CURR}=159831, điểm mô hình 0,958, $f(x)=3{,}124$.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}
+\centering
+\includegraphics[width=\linewidth]{Images/xai/shap_waterfall_1.png}
+\caption{Vỡ nợ bị bỏ sót: \code{SK_ID_CURR}=135697, điểm mô hình 0,072, $f(x)=-2{,}554$.}
+\end{subfigure}\\[0.6em]
+\begin{subfigure}[t]{0.49\linewidth}
+\centering
+\includegraphics[width=\linewidth]{Images/xai/shap_waterfall_2.png}
+\caption{Khách tốt, điểm thấp nhất: \code{SK_ID_CURR}=152590, điểm mô hình 0,017, $f(x)=-4{,}082$.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}
+\centering
+\includegraphics[width=\linewidth]{Images/xai/shap_waterfall_3.png}
+\caption{Khách tốt bị báo động nhầm: \code{SK_ID_CURR}=133943, điểm mô hình 0,938, $f(x)=2{,}721$.}
+\end{subfigure}
+\caption{SHAP waterfall cho bốn khách hàng tiêu biểu trong mẫu 3.000 dòng holdout (cùng cách xuất lại như Hình~\ref{fig:beeswarm}). $f(x)$ là log-odds của mô hình, chưa hiệu chỉnh.}
+\label{fig:waterfall}
+\end{figure}
+
+Trường hợp (1) có hồ sơ rủi ro rất rõ: \code{EXT_SOURCE_MEAN}$=0{,}123$, \code{EXT_SOURCE_MIN}$=0{,}036$, \code{BUREAU_DEBT_RATIO_MAX}$\approx 1{,}00$ (nợ xấp xỉ hoặc vượt hạn mức), \code{PREV_REFUSED_RATE}$=0{,}667$, giới tính nam, tự doanh, độc thân --- mọi đóng góp lớn đều đẩy $f(x)$ lên tới $3{,}12$ (điểm 0,958). Trường hợp (3) ngược lại: điểm \code{EXT_SOURCE} cao (mean $0{,}609$, max $0{,}718$), có xe, có lịch sử mortgage, $f(x)=-4{,}08$ (điểm 0,017).
+
+Mô hình bỏ sót trường hợp (2) vì hồ sơ \emph{nhìn có vẻ tốt} trên đúng những biến mô hình tin nhất: \code{EXT_SOURCE_MEAN}$=0{,}636$, \code{EXT_SOURCE_MAX} và \code{EXT_SOURCE_1} đều bằng 0,728, trình độ học vấn cao, có xe, khoản vay không lớn (\code{AMT_CREDIT}$=135{,}000$). Các đóng góp lớn đều kéo rủi ro xuống ($f(x)=-2{,}55$, điểm 0,072); tín hiệu vỡ nợ, nếu có, không nằm ở các đặc trưng hàng đầu hoặc yếu hơn phần ``hồ sơ đẹp''. Ngược lại, trường hợp (4) bị báo động nhầm vì tập tín hiệu rủi ro rất dày dù khách không vỡ nợ: \code{EXT_SOURCE_MEAN}$=0{,}208$, min $0{,}074$, max $0{,}343$, \code{CREDIT_DOWNPAYMENT}$=-190{,}080$ (giá hàng nhỏ hơn số tiền vay), tự doanh, \code{INSTAL_L365D_DPD_MAX}$=11$ ngày trễ trong 365 ngày, \code{BUREAU_AMT_CREDIT_MAX_OVERDUE_MEAN}$\approx 17{,}868$. Đây là hạn chế điển hình của mô hình xếp hạng: nó bắt được \emph{nhóm} rủi ro cao, không phải mọi ca vỡ nợ cá nhân, và sẽ có khách rủi ro cao nhưng vẫn trả được nợ.
+
+\subsection{Vì sao ba cách xếp hạng khác nhau?}
+\begin{itemize}
+    \item Gain đo việc mô hình \textit{dùng} đặc trưng khi huấn luyện; permutation đo mức \textit{mất} khi bỏ thông tin của đặc trưng trên dữ liệu mới; SHAP chia phần đóng góp cho từng dự đoán.
+    \item Với các đặc trưng \textbf{tương quan} (ví dụ \code{EXT_SOURCE_1/2/3} và các biến dẫn xuất \code{EXT_SOURCE_MEAN/MIN/MAX}, các tương tác), mô hình có thể dùng bản này hay bản kia nên gain/SHAP bị \textit{chia} giữa các bản sao; khi xáo trộn một cột, các cột tương quan còn lại ``bù'' thông tin nên AUC giảm ít, khiến permutation đánh giá thấp cả nhóm.
+    \item Trên holdout, các \code{EXT_SOURCE_1/2/3} gốc chỉ tương quan yếu với nhau (khoảng 0,11--0,21), nhưng các biến dẫn xuất thì gắn rất chặt với thành phần (ví dụ \code{EXT_SOURCE_MEAN} tương quan 0,91 với \code{EXT2_EXT3_INTERACTION}, 0,87 với \code{EXT1_EXT2_INTERACTION}). Bảng thứ hạng của nhóm \code{EXT*} cho thấy sự phân tán này: \code{EXT_SOURCE_MEAN} đứng hạng 1 theo cả ba cách; \code{EXT_SOURCE_MAX} hạng 3 về gain và SHAP nhưng chỉ hạng 38 về permutation; \code{EXT_SOURCE_2} hạng 10 về gain, hạng 21 về SHAP nhưng hạng 76 về permutation; \code{EXT_CREDIT_RATIO} hạng 82 / 107 / 295. Không nên kết luận ``biến X vô dụng'' chỉ từ một bảng importance.
+\end{itemize}

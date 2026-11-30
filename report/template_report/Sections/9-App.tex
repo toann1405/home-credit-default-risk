@@ -1,0 +1,103 @@
+\section{Ứng dụng demo chấm điểm tín dụng - Streamlit App}
+\label{sec:app}
+
+Để minh hoạ cách mô hình được dùng trong thực tế, nhóm xây dựng một ứng dụng web bằng Streamlit~\cite{streamlit} trong file \code{app/streamlit_app.py}. Ứng dụng có hai chế độ, chọn bằng hộp radio trên thanh bên: (i) khách hàng holdout (mô hình chưa từng thấy) --- có thể sửa một số trường, giữ nguyên lịch sử tín dụng; (ii) hồ sơ mới --- form khoảng 15 trường đơn vay, các trường còn lại điền trung vị/mode trên phần train, lịch sử để trống (khách \textit{thin-file}). Cả hai chế độ đều ra xác suất vỡ nợ, điểm tín dụng mô phỏng, quyết định đề xuất và giải thích SHAP.
+
+\subsection{Kiến trúc}
+Ứng dụng không huấn luyện gì; nó chỉ nạp các artifact do các bước trước sinh ra và tái sử dụng đúng mã tiền xử lý của dự án (\code{src/build_features.py}, \code{src/pipelines.py}, \code{src/scoring.py}), nhờ đó dữ liệu ở app được biến đổi giống hệt lúc huấn luyện. Hàm \code{load_artifacts()} được đánh dấu \code{@st.cache_resource} nên mô hình và dữ liệu chỉ nạp một lần cho mỗi phiên chạy.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  a/.style={draw, rounded corners, align=center, text width=3.4cm, minimum height=0.9cm, font=\scriptsize, fill=blue!6},
+  s/.style={draw, align=center, text width=3.2cm, minimum height=0.9cm, font=\scriptsize, fill=orange!12},
+  >=stealth]
+\node[a] (tr) at (0,0) {\code{src.train}:\\ \code{models/lgbm.joblib}, \code{feature_names.json}};
+\node[a] (nb6) at (0,-1.4) {NB 06: \code{calibrator_isotonic.joblib}, \code{scoring_config.json}};
+\node[a] (nb7) at (0,-2.8) {NB 07: \code{app_samples_raw.parquet}, \code{app_samples_features.parquet}};
+\node[s] (s1) at (5,0.3) {1. Chọn chế độ: holdout (\code{SK_ID_CURR}) hoặc form hồ sơ mới};
+\node[s] (s2) at (5,-0.9) {2. Holdout: \code{create_app_features} trên hồ sơ đã sửa, giữ lịch sử; hồ sơ mới: lịch sử để \code{NaN}};
+\node[s] (s3) at (5,-2.1) {3. Pipeline LightGBM $\rightarrow$ điểm mô hình $\rightarrow$ Isotonic $\rightarrow$ PD};
+\node[s] (s4) at (5,-3.3) {4. PD $\rightarrow$ điểm 300--850, nhóm quyết định, SHAP waterfall};
+\draw[->] (s1) -- (s2); \draw[->] (s2) -- (s3); \draw[->] (s3) -- (s4);
+\draw[->, dashed] (tr.east) -- (s3.west);
+\draw[->, dashed] (nb6.east) -- (s4.west);
+\draw[->, dashed] (nb7.east) -- (s1.west);
+\end{tikzpicture}
+\caption{Kiến trúc ứng dụng demo: artifact (trái) và luồng xử lý (phải).}
+\label{fig:apparch}
+\end{figure}
+
+Các artifact được nạp từ \code{artifacts/} (Bảng~\ref{tab:appart}). Thứ tự chạy bắt buộc trước khi mở app: \code{src.train} $\rightarrow$ notebook 06 $\rightarrow$ notebook 07.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{5.2cm}p{2.4cm}p{6cm}}
+\toprule
+\textbf{File} & \textbf{Sinh bởi} & \textbf{Vai trò trong app} \\
+\midrule
+\code{models/lgbm.joblib} & \code{src.train} & Pipeline LightGBM (làm sạch, cố định category, mô hình) \\
+\code{feature_names.json} & \code{src.train} & Danh sách và thứ tự 297 đặc trưng đầu vào \\
+\code{models/calibrator_isotonic.joblib} & Notebook 06 & Đổi điểm mô hình thành PD đã hiệu chỉnh \\
+\code{scoring_config.json} & Notebook 06 & Tham số scorecard, ngưỡng \code{reject_pd}, \code{review_pd}, giả định chi phí \\
+\code{app_samples_raw.parquet} & Notebook 07 & 1.000 hồ sơ holdout ở dạng cột application gốc (để sửa và tính lại đặc trưng) \\
+\code{app_samples_features.parquet} & Notebook 07 & Đặc trưng đã engineer của cùng 1.000 khách, kèm nhãn thật \\
+\code{app_defaults.json} & \code{python -m src.app_input} & Trung vị/mode các cột application trên phần train, dùng cho hồ sơ mới \\
+\bottomrule
+\end{tabular}
+\caption{Artifact được ứng dụng sử dụng.}
+\label{tab:appart}
+\end{table}
+
+\subsection{Dữ liệu đầu vào}
+Thanh bên bắt đầu bằng hộp chọn chế độ.
+
+\paragraph{Chế độ khách holdout (what-if).}
+Hộp chọn \code{SK_ID_CURR} trong 1.000 khách holdout lấy mẫu ngẫu nhiên (\code{random_state=42}) ở notebook 07; bảy trường có thể sửa: thu nhập năm, số tiền vay, số tiền trả mỗi kỳ, giá hàng hoá (ô nhập số) và ba điểm bên ngoài \code{EXT_SOURCE_1/2/3} (thanh trượt $[0;1]$, phải tích chọn nếu giá trị gốc bị thiếu); thanh trượt tuổi (18--75) đổi thành \code{DAYS_BIRTH}. Các đặc trưng lịch sử được giữ nguyên.
+
+\paragraph{Chế độ hồ sơ mới.}
+Form khoảng 15 trường: thu nhập năm, số tiền vay, số tiền trả mỗi kỳ, giá hàng hoá, tuổi, số năm làm việc, giới tính, tình trạng gia đình, học vấn, loại thu nhập, số con, có xe, có nhà, và ba điểm bên ngoài (mặc định \textit{không có}, tức \code{NaN}). Các cột application không có trên form được điền bằng trung vị (số) hoặc mode (hạng mục) tính trên phần train, lưu ở \code{app_defaults.json} (không hard-code). Toàn bộ đặc trưng lịch sử (\code{BUREAU_*}, \code{PREV_*}, \code{POS_*}, \code{INSTAL_*}) để \code{NaN}. Hàm \code{build_new_applicant_features()} trong \code{src/app_input.py} gọi \code{create_app_features()}, căn hạng mục theo \code{categorical_features.json} và sắp đúng thứ tự \code{feature_names.json}.
+
+\subsection{Xử lý}
+Hàm \code{build_row()} chạy lại \code{create_app_features()} trên hồ sơ đã sửa, nên các đặc trưng dẫn xuất (ví dụ \code{CREDIT_INCOME_PERCENT}, \code{CREDIT_TERM}, \code{CREDIT_DOWNPAYMENT}, \code{EXT_SOURCE_MEAN}, \code{AGE_GROUP}) được cập nhật nhất quán với hồ sơ mới. Các đặc trưng lịch sử (\code{BUREAU_*}, \code{PREV_*}, \code{POS_*}, \code{INSTAL_*}) được giữ nguyên vì người dùng không sửa lịch sử tín dụng. Dòng dữ liệu được sắp đúng thứ tự \code{feature_names.json} và chuyển kiểu bằng \code{to_category()}, rồi đưa vào Pipeline đã lưu; \code{CategoryAligner} bên trong bảo đảm mã hoá hạng mục giống lúc huấn luyện.
+
+\subsection{Kết quả hiển thị}
+\begin{itemize}
+    \item \textbf{PD (đã hiệu chỉnh):} điểm của LightGBM sau Isotonic Regression (Mục~\ref{sec:calib}).
+    \item \textbf{Điểm mô phỏng 300--850:} \code{pd_to_score()} với tham số scorecard trong \code{scoring_config.json}. App ghi rõ đây là thang mô phỏng, không phải FICO.
+    \item \textbf{Quyết định:} \code{decision_band()} trả về \textit{Từ chối} nếu PD $\geq$ \code{reject_pd}, \textit{Xem xét thủ công} nếu PD $\geq$ \code{review_pd}, ngược lại \textit{Duyệt}. Hai ngưỡng này là ngưỡng theo chi phí (FN:FP $=5{:}1$ và $10{:}1$) chọn trên OOF ở notebook 06 (Mục~\ref{sec:threshold}), và được hiển thị ngay dưới kết quả cùng giả định chi phí. Chúng khác ngưỡng F1 dùng để so sánh mô hình trong Bảng~\ref{tab:threshold}.
+    \item \textbf{Nhãn thật (holdout):} chỉ hiện ở chế độ holdout, để đối chiếu dự đoán với thực tế. Chế độ hồ sơ mới ẩn ô này (không có nhãn).
+    \item \textbf{Giải thích SHAP:} \code{shap.TreeExplainer} trên bước mô hình; dòng dữ liệu được biến đổi bằng phần tiền xử lý của Pipeline (\code{pipe[:-1]}) rồi vẽ waterfall 12 đặc trưng đóng góp lớn nhất. Thanh đỏ đẩy rủi ro lên, thanh xanh kéo rủi ro xuống; thang là log-odds của mô hình trước hiệu chỉnh.
+\end{itemize}
+
+\subsection{Cách chạy}
+Từ thư mục gốc repo, trong môi trường \code{home-credit}, sau khi đã chạy huấn luyện, notebook 06--07 và \code{python -m src.app_input} (tạo \code{app_defaults.json}):
+\begin{verbatim}
+python -m streamlit run app/streamlit_app.py
+\end{verbatim}
+Streamlit mở ứng dụng trên trình duyệt (mặc định \url{http://localhost:8501}).
+
+\subsection{Minh hoạ}
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Images/app/app_holdout_defaulted.png}
+\caption{Chế độ khách holdout (what-if): hồ sơ \code{SK\_ID\_CURR} $=159831$ (nhãn thật: vỡ nợ). Ứng dụng báo PD đã hiệu chỉnh $61{,}8\%$, điểm mô phỏng 426, quyết định \textit{Từ chối}, kèm biểu đồ SHAP waterfall. Ảnh chụp headless bằng Playwright trong môi trường \code{home-credit}.}
+\label{fig:appui}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{Images/app/app_new_applicant.png}
+\caption{Chế độ hồ sơ mới với form mặc định (thin-file: toàn bộ đặc trưng lịch sử để trống, các trường không nhập trên form được điền bằng trung vị hoặc mode trên phần train). Ảnh chụp headless bằng Playwright, cùng phiên bản ứng dụng.}
+\label{fig:appnew}
+\end{figure}
+
+\subsection{Giới hạn của ứng dụng}
+\begin{itemize}
+    \item Chế độ hồ sơ mới là khách \textit{thin-file}: không có lịch sử bureau / khoản vay cũ / POS / trả góp, nên kết quả phản ánh hồ sơ mỏng, không phải khách đã có đầy đủ lịch sử tại Home Credit.
+    \item Form chỉ nhập khoảng 15 trường đơn vay; phần còn lại dùng trung vị hoặc mode train, không phải thông tin thật của khách mới.
+    \item Ở chế độ holdout chỉ sửa được 7 trường và tuổi; lịch sử giữ như hồ sơ gốc.
+    \item Thay đổi một trường là ``what-if'' trên mô hình, không phải dự báo nhân quả.
+    \item Ứng dụng đã được smoke-test headless trên \textbf{cả hai chế độ} (\texttt{python -m streamlit run app/streamlit\_app.py}, HTTP 200, không exception) trong môi trường \code{home-credit}. Ảnh chụp hai chế độ được trình bày ở Hình~\ref{fig:appui} và Hình~\ref{fig:appnew}.
+\end{itemize}

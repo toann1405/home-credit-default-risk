@@ -8,3 +8,12 @@ __pycache__/
 venv/
 env/
 
+# Output nặng: artifacts/ (model, checkpoint, optuna.db) và logs/ nằm trong repo nhưng không commit (xem src/config.py)
+artifacts/
+logs/
+outputs/
+
+# Parquet đặc trưng sinh lại được bằng python -m src.run_features (nặng, không commit)
+data/processed/*.parquet
+.cursor/
+docs/

@@ -1,0 +1,80 @@
+\section{Tổng quan về bộ dữ liệu - Dataset Overview}
+
+\subsection{Nguồn dữ liệu}
+Dữ liệu được lấy từ cuộc thi Home Credit Default Risk trên Kaggle tại đường dẫn \url{https://www.kaggle.com/competitions/home-credit-default-risk}~\cite{kaggle_homecredit}. Mục tiêu của bài toán là dự đoán biến \code{TARGET}, trong đó 0 biểu thị khách hàng trả nợ đúng hạn và 1 biểu thị khách hàng gặp khó khăn trong việc hoàn trả khoản vay.
+
+Bộ dữ liệu gốc gồm nhiều bảng liên quan đến các khía cạnh khác nhau của lịch sử tín dụng. Trong phạm vi dự án, nhóm sử dụng \code{application_train.csv} làm bảng trung tâm và khai thác thêm \textbf{bốn} bảng phụ là \code{bureau.csv}, \code{installments_payments.csv}, \code{previous_application.csv} và \code{POS_CASH_balance.csv}. Hai bảng \code{bureau_balance.csv} và \code{credit_card_balance.csv} chưa được sử dụng (xem phần Hạn chế). Tập \code{application_test.csv} không có nhãn, chỉ được dùng để kiểm tra rằng pipeline đặc trưng sinh ra đúng cùng một cấu trúc cột như tập huấn luyện.
+
+\subsection{Cấu trúc dữ liệu}
+Bảng~\ref{tab:tables} tóm tắt quy mô và vai trò của các bảng. Kích thước được đọc từ log của job tạo đặc trưng (\code{logs/features.log}) và notebook \code{01_eda_application.ipynb}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{4.2cm}rrp{6.3cm}}
+\toprule
+\textbf{Bảng} & \textbf{Số dòng} & \textbf{Số cột} & \textbf{Vai trò / Quan hệ} \\
+\midrule
+\code{application_train} & 307{,}511 & 122 & Hồ sơ vay hiện tại, chứa \code{TARGET}; một dòng/khách hàng \\
+\code{application_test} & 48{,}744 & 121 & Như trên nhưng không có nhãn \\
+\code{bureau} & 1{,}716{,}428 & 17 & Khoản vay ở tổ chức khác; quan hệ 1--N theo \code{SK_ID_CURR} \\
+\code{installments_payments} & 13{,}605{,}401 & 8 & Từng kỳ trả góp của khoản vay cũ tại Home Credit; 1--N--N \\
+\code{previous_application} & 1{,}670{,}214 & 37 & Các hồ sơ vay trước đây tại Home Credit (duyệt/từ chối); 1--N \\
+\code{POS_CASH_balance} & 10{,}001{,}358 & 8 & Số dư hằng tháng của khoản vay POS/tiền mặt cũ; 1--N--N \\
+\bottomrule
+\end{tabular}
+\caption{Các bảng dữ liệu được sử dụng.}
+\label{tab:tables}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners, align=center, minimum width=3.6cm, minimum height=1cm, font=\small},
+  >=stealth]
+\node[box, fill=orange!20] (app) at (0,0) {\code{application_train/test}\\ \footnotesize khoá \code{SK_ID_CURR}};
+\node[box, fill=blue!10] (bur) at (-5,2.2) {\code{bureau}\\ \footnotesize \code{SK_ID_CURR}, \code{SK_ID_BUREAU}};
+\node[box, fill=blue!10] (prev) at (5,2.2) {\code{previous_application}\\ \footnotesize \code{SK_ID_CURR}, \code{SK_ID_PREV}};
+\node[box, fill=blue!10] (inst) at (5,-2.2) {\code{installments_payments}\\ \footnotesize \code{SK_ID_CURR}, \code{SK_ID_PREV}};
+\node[box, fill=blue!10] (pos) at (-5,-2.2) {\code{POS_CASH_balance}\\ \footnotesize \code{SK_ID_CURR}, \code{SK_ID_PREV}};
+\draw[->] (bur) -- node[above, sloped, font=\scriptsize]{aggregate 1--N} (app);
+\draw[->] (prev) -- node[above, sloped, font=\scriptsize]{aggregate 1--N} (app);
+\draw[->] (inst) -- node[below, sloped, font=\scriptsize]{aggregate 1--N--N} (app);
+\draw[->] (pos) -- node[below, sloped, font=\scriptsize]{aggregate 1--N--N} (app);
+\draw[dashed] (prev) -- node[right, font=\scriptsize]{\code{SK_ID_PREV}} (inst);
+\end{tikzpicture}
+\caption{Sơ đồ liên kết giữa các bảng được sử dụng. Mọi bảng phụ được tổng hợp về cấp khách hàng (\code{SK_ID_CURR}) rồi left-join vào bảng application.}
+\label{fig:schema}
+\end{figure}
+
+Xét về mặt nghiệp vụ, năm bảng trên bổ sung cho nhau: \code{application} mô tả hồ sơ hiện tại; \code{bureau} phản ánh lịch sử tín dụng bên ngoài; \code{previous_application} cho biết Home Credit đã từng duyệt hay từ chối khách hàng này bao nhiêu lần; còn \code{installments_payments} và \code{POS_CASH_balance} cho thấy hành vi thanh toán thực tế trong quá khứ tại Home Credit.
+
+\subsection{Ý tưởng xử lý bộ dữ liệu}
+Quy trình được tách thành các lớp rõ ràng để vừa thuận tiện phân tích, vừa dễ kiểm soát rò rỉ dữ liệu (Hình~\ref{fig:pipeline}):
+\begin{enumerate}
+    \item \textbf{EDA theo từng bảng} trong các notebook \code{01_eda_application.ipynb}, \code{02_eda_bureau.ipynb}, \code{03_eda_installments.ipynb}: hiểu bài toán, phát hiện vấn đề dữ liệu và tín hiệu rủi ro.
+    \item \textbf{Xây dựng đặc trưng} trong module \code{src/build_features.py}, chạy bằng script \code{python -m src.run_features}. Kết quả là hai file \code{train_engineered.parquet} và \code{test_engineered.parquet} trong \code{data/processed/}. Notebook \code{04_feature_engineering.ipynb} đọc lại để trình bày và kiểm tra; notebook \code{04b_woe_iv.ipynb} tính WoE/IV trên phần train (đã loại holdout).
+    \item \textbf{Huấn luyện và đánh giá} bằng script \code{python -m src.train --fs --n-jobs 6}: tách holdout, lọc cột, tiền xử lý trong \code{Pipeline}, tối ưu siêu tham số, 5-fold OOF, fit cuối, chấm holdout, thí nghiệm chọn đặc trưng. Notebook \code{05_modeling.ipynb} đọc kết quả. Cờ \code{--smoke} (kiểm tra mã, không dùng số liệu) ghi vào \code{artifacts/smoke/}, không ghi đè \code{artifacts/}.
+    \item \textbf{Đánh giá chi tiết, hiệu chỉnh xác suất và thang điểm} (\code{06_evaluation.ipynb}); \textbf{giải thích mô hình} (\code{07_explainability.ipynb}); \textbf{ứng dụng demo} hai chế độ (\code{app/streamlit_app.py}, cộng \code{python -m src.app_input}).
+\end{enumerate}
+
+Các bước nặng (đọc khoảng 1,7 GB CSV, tổng hợp hàng chục triệu dòng, huấn luyện nhiều giờ) được viết thành script chạy nền có log thay vì chạy trong notebook, để đóng Jupyter không làm mất tiến trình; các notebook chỉ đọc artifact nên chạy lại nhanh và cho cùng kết quả.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  st/.style={draw, rounded corners, align=center, text width=2.6cm, minimum height=1.1cm, font=\footnotesize, fill=gray!8},
+  >=stealth, node distance=0.45cm]
+\node[st] (raw) {CSV gốc\\(5 bảng + test)};
+\node[st, right=of raw] (fe) {\code{run_features}\\ đặc trưng cấp khách hàng};
+\node[st, right=of fe] (tr) {\code{train}\\ holdout, tune, 5-fold, fit cuối};
+\node[st, right=of tr] (ev) {NB 06/07\\ đánh giá, hiệu chỉnh, SHAP};
+\node[st, below=0.8cm of ev] (app) {Streamlit app};
+\node[st, below=0.8cm of raw] (eda) {NB 01--03\\ EDA};
+\draw[->] (raw) -- (fe); \draw[->] (fe) -- (tr); \draw[->] (tr) -- (ev); \draw[->] (ev) -- (app);
+\draw[->] (raw) -- (eda);
+\draw[->, dashed] (eda.east) -- node[below, font=\scriptsize]{định hướng đặc trưng} ++(2.6,0) |- (fe.south);
+\end{tikzpicture}
+\caption{Quy trình tổng thể của dự án.}
+\label{fig:pipeline}
+\end{figure}

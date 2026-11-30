@@ -7,6 +7,8 @@ warnings.filterwarnings('ignore')
 def create_app_features(df):
     """
     Tạo các features bổ sung (Domain features) cho bảng application.
+
+    Có thêm CREDIT_DOWNPAYMENT (xem cuối hàm).
     """
     df = df.copy()
     
@@ -65,6 +67,13 @@ def create_app_features(df):
     # Cộng thêm 1e-5 ở mẫu số để tránh lỗi chia cho 0 
     df['SOCIAL_DEF_30_RATIO'] = df['DEF_30_CNT_SOCIAL_CIRCLE'] / (df['OBS_30_CNT_SOCIAL_CIRCLE'] + 1e-5)
     df['SOCIAL_DEF_60_RATIO'] = df['DEF_60_CNT_SOCIAL_CIRCLE'] / (df['OBS_60_CNT_SOCIAL_CIRCLE'] + 1e-5)
+
+    # Khoản "tự trả trước": giá hàng hoá trừ số tiền vay. Ý tưởng lấy từ writeup hạng 1
+    # cuộc thi Home Credit (credit_downpayment). Người tự bỏ tiền nhiều thường ít rủi ro hơn.
+    # Lưu ý: credit/annuity và credit/goods_price trong writeup TRÙNG với CREDIT_TERM và
+    # nghịch đảo của GOODS_PRICE_CREDIT_RATIO đã có, nên không thêm lại (tránh cột trùng
+    # làm "chia" importance giữa các bản sao).
+    df['CREDIT_DOWNPAYMENT'] = df['AMT_GOODS_PRICE'] - df['AMT_CREDIT']
 
     return df
 
@@ -157,6 +166,8 @@ def aggregate_installments(install_df):
     """
     Gộp dữ liệu từ bảng Installments Payments.
     Đã tối ưu tốc độ và tích hợp insight cờ đỏ từ EDA.
+
+    Thêm đặc trưng theo cửa sổ thời gian (xem _installment_window_features).
     """
     df = install_df.copy()
     
@@ -200,27 +211,192 @@ def aggregate_installments(install_df):
     # Tổng số khoản thanh toán
     install_agg['INSTAL_COUNT'] = df.groupby('SK_ID_CURR').size()
     
-    # Đưa SK_ID_CURR trở lại thành column để dễ merge
-    return install_agg.reset_index()
+    install_agg = install_agg.reset_index()
+
+    window_agg = _installment_window_features(df)
+    install_agg = install_agg.merge(window_agg, on='SK_ID_CURR', how='left')
+
+    # Trả về SK_ID_CURR dạng cột để dễ merge
+    return install_agg
 
 
-def build_merged_dataset(app_df, bureau_df, install_df):
+def _installment_window_features(df):
     """
-    Pipeline chính để gộp tất cả.
-    Sử dụng merge an toàn thay cho join.
+    Hành vi trả nợ GẦN ĐÂY thường dự báo tốt hơn trung bình cả đời.
+    Ví dụ: một người từng trễ hạn 5 năm trước nhưng 1 năm nay trả đều khác hẳn
+    người vừa trễ liên tục 3 tháng gần đây. Vì vậy ta tính lại vài chỉ số
+    trên các cửa sổ 365/180/90 ngày và trên N kỳ trả gần nhất.
+
+    DAYS_INSTALMENT là số ngày (âm) so với ngày nộp hồ sơ hiện tại, nên
+    DAYS_INSTALMENT >= -W nghĩa là "trong W ngày trước khi nộp hồ sơ".
+    Không dùng TARGET => không rò rỉ nhãn.
     """
-    print('Processing Application features...')
-    app_fe = create_app_features(app_df)
-    
-    print('Processing Bureau aggregations...')
-    bureau_agg = aggregate_bureau(bureau_df)
-    
-    print('Processing Installments aggregations...')
-    install_agg = aggregate_installments(install_df)
-    
-    print('Merging all together...')
-    # Sử dụng merge với how='left' giúp pipeline ổn định hơn bất chấp trạng thái của index
-    app_merged = app_fe.merge(bureau_agg, on='SK_ID_CURR', how='left')
-    app_merged = app_merged.merge(install_agg, on='SK_ID_CURR', how='left')
-    
-    return app_merged
+    window_aggs = {
+        'DPD': ['max', 'mean'],
+        'IS_LATE': ['mean'],
+        'IS_UNDERPAID': ['mean'],
+        'PAYMENT_DIFF': ['sum'],
+        'AMT_INSTALMENT': ['count'],  # số kỳ trong cửa sổ
+    }
+    parts = []
+    for days in (365, 180, 90):
+        recent = df[df['DAYS_INSTALMENT'] >= -days]
+        agg = recent.groupby('SK_ID_CURR').agg(window_aggs)
+        agg.columns = [f'INSTAL_L{days}D_{c}_{f.upper()}' for c, f in agg.columns]
+        parts.append(agg)
+
+    # N kỳ gần nhất: sắp xếp theo thời điểm đến hạn, mới nhất lên đầu rồi lấy head(N)
+    ordered = df.sort_values(['SK_ID_CURR', 'DAYS_INSTALMENT'], ascending=[True, False])
+    for n in (5, 20):
+        last_n = ordered.groupby('SK_ID_CURR').head(n)
+        agg = last_n.groupby('SK_ID_CURR').agg({'DPD': ['mean'], 'IS_LATE': ['mean']})
+        agg.columns = [f'INSTAL_LAST{n}_{c}_{f.upper()}' for c, f in agg.columns]
+        parts.append(agg)
+
+    return pd.concat(parts, axis=1).reset_index()
+
+
+# 365243 là "giá trị giữ chỗ" (≈1000 năm) của Home Credit cho ngày chưa xảy ra -> coi là thiếu.
+DAYS_SENTINEL = 365243
+
+
+def _safe_div(a, b):
+    """Chia an toàn: mẫu số = 0 thì trả NaN thay vì inf (inf làm hỏng LogReg/MLP)."""
+    return a / b.replace(0, np.nan)
+
+
+def aggregate_previous(prev_df):
+    """
+    Gộp bảng previous_application (các hồ sơ vay TRƯỚC ĐÂY tại chính Home Credit)
+    lên cấp khách hàng SK_ID_CURR.
+
+    Ý tưởng nghiệp vụ:
+    - Bị từ chối nhiều lần => tổ chức đã từng đánh giá người này rủi ro.
+    - Xin nhiều hơn được duyệt (APP_CREDIT_RATIO > 1) => bị cắt hạn mức.
+    - Lãi suất ngầm định cao (SIMPLE_INTEREST) => thuộc nhóm giá rủi ro cao.
+    - Các hồ sơ GẦN ĐÂY nhất phản ánh tình hình hiện tại tốt hơn hồ sơ cũ.
+    """
+    prev = prev_df.copy()
+
+    for col in ['DAYS_FIRST_DRAWING', 'DAYS_FIRST_DUE', 'DAYS_LAST_DUE_1ST_VERSION',
+                'DAYS_LAST_DUE', 'DAYS_TERMINATION']:
+        prev[col] = prev[col].replace(DAYS_SENTINEL, np.nan)
+
+    prev['APP_CREDIT_RATIO'] = _safe_div(prev['AMT_APPLICATION'], prev['AMT_CREDIT'])
+    prev['CREDIT_DOWNPAYMENT'] = prev['AMT_GOODS_PRICE'] - prev['AMT_CREDIT']
+    # Lãi đơn ước lượng: tổng phải trả (kỳ trả * số kỳ) so với số tiền vay
+    prev['SIMPLE_INTEREST'] = _safe_div(prev['AMT_ANNUITY'] * prev['CNT_PAYMENT'] - prev['AMT_CREDIT'],
+                                        prev['AMT_CREDIT'])
+    prev['IS_APPROVED'] = (prev['NAME_CONTRACT_STATUS'] == 'Approved').astype(int)
+    prev['IS_REFUSED'] = (prev['NAME_CONTRACT_STATUS'] == 'Refused').astype(int)
+    # Khoản đã duyệt mà chưa tới hạn cuối (DAYS_LAST_DUE trống hoặc ở tương lai) = còn đang trả
+    is_active = (prev['IS_APPROVED'] == 1) & (prev['DAYS_LAST_DUE'].isna() | (prev['DAYS_LAST_DUE'] > 0))
+    prev['ACTIVE_ANNUITY'] = np.where(is_active, prev['AMT_ANNUITY'], 0.0)
+
+    num_aggs = {
+        'AMT_ANNUITY': ['mean', 'max'],
+        'AMT_APPLICATION': ['mean', 'max'],
+        'AMT_CREDIT': ['mean', 'max', 'sum'],
+        'AMT_DOWN_PAYMENT': ['mean', 'max'],
+        'AMT_GOODS_PRICE': ['mean', 'max'],
+        'APP_CREDIT_RATIO': ['mean', 'min', 'max'],
+        'CREDIT_DOWNPAYMENT': ['mean'],
+        'SIMPLE_INTEREST': ['mean', 'max'],
+        'CNT_PAYMENT': ['mean', 'sum'],
+        'DAYS_DECISION': ['min', 'max', 'mean'],
+        'RATE_DOWN_PAYMENT': ['mean', 'max'],
+        'ACTIVE_ANNUITY': ['sum'],
+    }
+    agg = prev.groupby('SK_ID_CURR').agg(num_aggs)
+    agg.columns = [f'PREV_{c}_{f.upper()}' for c, f in agg.columns]
+
+    grp = prev.groupby('SK_ID_CURR')
+    agg['PREV_COUNT'] = grp.size()
+    agg['PREV_APPROVED_COUNT'] = grp['IS_APPROVED'].sum()
+    agg['PREV_REFUSED_COUNT'] = grp['IS_REFUSED'].sum()
+    agg['PREV_REFUSED_RATE'] = agg['PREV_REFUSED_COUNT'] / agg['PREV_COUNT']
+
+    # Hồ sơ gần nhất có DAYS_DECISION lớn nhất (gần 0 nhất) -> sắp xếp giảm dần
+    ordered = prev.sort_values(['SK_ID_CURR', 'DAYS_DECISION'], ascending=[True, False])
+    for n in (3, 5):
+        last_n = ordered.groupby('SK_ID_CURR').head(n)
+        last_agg = last_n.groupby('SK_ID_CURR').agg({
+            'AMT_CREDIT': 'mean', 'AMT_ANNUITY': 'mean', 'CNT_PAYMENT': 'mean',
+            'APP_CREDIT_RATIO': 'mean', 'SIMPLE_INTEREST': 'mean', 'IS_REFUSED': 'mean',
+        })
+        last_agg.columns = [f'PREV_LAST{n}_{c}_MEAN' for c in last_agg.columns]
+        agg = agg.join(last_agg)
+
+    # Thông tin dạng hạng mục của hồ sơ gần nhất: giữ kiểu category để
+    # LightGBM/XGBoost xử lý trực tiếp, LogReg/MLP sẽ one-hot trong Pipeline.
+    last = ordered.groupby('SK_ID_CURR').head(1).set_index('SK_ID_CURR')
+    agg['PREV_LAST_PRODUCT_COMBINATION'] = last['PRODUCT_COMBINATION'].astype('category')
+    agg['PREV_LAST_CONTRACT_STATUS'] = last['NAME_CONTRACT_STATUS'].astype('category')
+    agg['PREV_LAST_YIELD_GROUP'] = last['NAME_YIELD_GROUP'].astype('category')
+    agg['PREV_LAST_DAYS_DECISION'] = last['DAYS_DECISION']
+
+    return agg.reset_index()
+
+
+def aggregate_pos_cash(pos_df):
+    """
+    Gộp bảng POS_CASH_balance (số dư hằng THÁNG của các khoản vay POS/tiền mặt trước đây).
+
+    Ý tưởng: số ngày quá hạn (SK_DPD), tỉ lệ tháng bị quá hạn, và còn bao nhiêu kỳ
+    phải trả (gánh nặng hiện tại). Cửa sổ 12 tháng gần nhất bắt hành vi mới.
+    MONTHS_BALANCE là số tháng (âm) so với ngày nộp hồ sơ hiện tại.
+    """
+    pos = pos_df.copy()
+    pos['DPD_POSITIVE'] = (pos['SK_DPD'] > 0).astype(int)
+
+    agg = pos.groupby('SK_ID_CURR').agg({
+        'MONTHS_BALANCE': ['min', 'max', 'size'],
+        'SK_DPD': ['max', 'mean'],
+        'SK_DPD_DEF': ['max', 'mean'],
+        'DPD_POSITIVE': ['mean'],
+        'SK_ID_PREV': ['nunique'],
+    })
+    agg.columns = [f'POS_{c}_{f.upper()}' for c, f in agg.columns]
+    agg = agg.rename(columns={'POS_MONTHS_BALANCE_SIZE': 'POS_COUNT_MONTHS',
+                              'POS_SK_ID_PREV_NUNIQUE': 'POS_N_PREV',
+                              'POS_DPD_POSITIVE_MEAN': 'POS_DPD_POSITIVE_RATE'})
+
+    # Dòng MỚI NHẤT của mỗi khoản vay cũ: còn lại bao nhiêu kỳ?
+    latest = (pos.sort_values(['SK_ID_PREV', 'MONTHS_BALANCE'], ascending=[True, False])
+                 .groupby('SK_ID_PREV').head(1).copy())
+    latest['REMAINING_RATIO'] = _safe_div(latest['CNT_INSTALMENT_FUTURE'], latest['CNT_INSTALMENT'])
+    latest_agg = latest.groupby('SK_ID_CURR').agg({
+        'CNT_INSTALMENT_FUTURE': ['mean', 'sum'],
+        'REMAINING_RATIO': ['mean'],
+    })
+    latest_agg.columns = [f'POS_LATEST_{c}_{f.upper()}' for c, f in latest_agg.columns]
+    agg = agg.join(latest_agg)
+
+    # Số khoản vay cũ đã tất toán (có ít nhất 1 tháng trạng thái Completed)
+    completed = pos[pos['NAME_CONTRACT_STATUS'] == 'Completed']
+    agg['POS_COMPLETED_COUNT'] = completed.groupby('SK_ID_CURR')['SK_ID_PREV'].nunique()
+    agg['POS_COMPLETED_COUNT'] = agg['POS_COMPLETED_COUNT'].fillna(0)
+
+    recent = pos[pos['MONTHS_BALANCE'] >= -12]
+    recent_agg = recent.groupby('SK_ID_CURR').agg({'SK_DPD': ['max', 'mean']})
+    recent_agg.columns = [f'POS_L12M_{c}_{f.upper()}' for c, f in recent_agg.columns]
+    agg = agg.join(recent_agg)
+
+    return agg.reset_index()
+
+
+def merge_features(app_df, agg_tables):
+    """
+    Ghép đặc trưng application với các bảng đã aggregate (left join theo SK_ID_CURR).
+
+    Vì sao tách "aggregate" và "merge"?
+    Bản cũ aggregate lại toàn bộ bureau/installments 2 lần (train rồi test). Kết quả
+    giống nhau vì aggregate theo từng SK_ID_CURR (không học tham số nào trên dữ liệu),
+    nên chỉ cần tính 1 lần rồi ghép cho cả train và test — nhanh hơn, ít RAM hơn.
+    Left join giữ nguyên số dòng; khách không có lịch sử sẽ nhận NaN.
+    """
+    merged = create_app_features(app_df)
+    for table in agg_tables:
+        merged = merged.merge(table, on='SK_ID_CURR', how='left')
+    return merged
+

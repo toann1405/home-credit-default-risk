@@ -1,0 +1,160 @@
+\section{Phương pháp mô hình hoá và đánh giá - Methodology}
+\label{sec:method}
+
+Toàn bộ phần này được hiện thực trong \code{src/train.py} (huấn luyện), \code{src/pipelines.py} (tiền xử lý), \code{src/metrics.py} (chỉ số), \code{src/scoring.py} (thang điểm) và các notebook 05--06. Thiết kế xoay quanh một mục tiêu: \textbf{con số báo cáo phải phản ánh hiệu năng trên dữ liệu mô hình chưa từng thấy}, tức tránh mọi hình thức rò rỉ dữ liệu (data leakage)~\cite{kaufman2012leakage}.
+
+\subsection{Thiết kế đánh giá: holdout, cross-validation và OOF}
+\label{sec:design}
+\begin{enumerate}
+    \item \textbf{Tách 20\% holdout trước mọi quyết định.} Dùng \code{StratifiedShuffleSplit(test_size=0.2, random_state=42)} trên 307{,}511 hồ sơ có nhãn, thu được \textbf{246{,}008} hồ sơ cho phần huấn luyện (gọi tắt là \textit{train part}) và \textbf{61{,}503} hồ sơ holdout, giữ nguyên tỉ lệ vỡ nợ (8,07\% ở train part). Danh sách \code{SK_ID_CURR} của holdout được lưu vào \code{artifacts/holdout_ids.json} để mọi lần chạy, notebook và app dùng đúng cùng một nhóm khách. Holdout chỉ được dùng để chấm điểm \textbf{một lần} ở cuối.
+    \item \textbf{Lọc cột thiếu nhiều, tính trên train part.} Các cột có tỉ lệ thiếu $>60\%$ \textit{trên train part} bị loại (20 cột), còn lại \textbf{297} đặc trưng. Nếu tính tỉ lệ thiếu trên toàn bộ dữ liệu, quyết định này đã ``nhìn'' holdout. Danh sách cột bị loại được lưu ở \code{dropped_missing_cols.json}: \code{OWN_CAR_AGE}; 16 cột thông tin toà nhà/căn hộ (\code{YEARS_BUILD}, \code{COMMONAREA}, \code{FLOORSMIN}, \code{LIVINGAPARTMENTS}, \code{NONLIVINGAPARTMENTS} ở cả ba bản AVG/MODE/MEDI, cùng \code{FONDKAPREMONT_MODE}); \code{EXT_SOURCE_PROD}; và hai thống kê \code{BUREAU_AMT_ANNUITY_MAX}, \code{BUREAU_AMT_ANNUITY_MEAN}.
+    \item \textbf{Tối ưu siêu tham số} bằng 3-fold stratified CV chỉ trên train part (Mục~\ref{sec:tuning}).
+    \item \textbf{Một vòng 5-fold \code{StratifiedKFold(shuffle=True, random_state=42)}} cho mỗi mô hình với tham số đã chọn: mỗi fold, Pipeline được fit trên 4/5 và dự đoán 1/5 còn lại. Ghép dự đoán của 5 fold thu được vector \textbf{out-of-fold (OOF)}: mỗi hồ sơ của train part có đúng một dự đoán từ một mô hình chưa thấy nó. OOF dùng để báo cáo điểm CV, vẽ ROC/KS, chọn ngưỡng và fit bộ hiệu chỉnh xác suất.
+    \item \textbf{Fit cuối} trên toàn bộ train part, rồi \textbf{dự đoán holdout}.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\small
+\begin{verbatim}
+application_train (307.511 dòng)
+ |-- 20% HOLDOUT (stratified, random_state=42) -- chỉ chấm 1 lần ở cuối
+ `-- 80% TRAIN PART (246.008 dòng)
+      |-- bỏ cột thiếu > 60% (tính trên phần này)       -> 297 đặc trưng
+      |-- tune: Optuna TPE 3-fold (LGBM, XGB) / RandomizedSearchCV 3-fold (RF)
+      |-- 5-fold StratifiedKFold -> điểm từng fold + dự đoán OOF
+      |-- fit lại trên toàn bộ phần train -> dự đoán holdout (mỗi mô hình 1 checkpoint)
+      `-- thí nghiệm chọn đặc trưng (bỏ cột gain = 0 của LGBM)
+\end{verbatim}
+\caption{Thiết kế đánh giá (theo \code{05_modeling.ipynb}).}
+\label{fig:design}
+\end{figure}
+
+\subsection{Tiền xử lý theo họ mô hình, đặt trong Pipeline}
+\label{sec:prep}
+Mọi bước ``học'' từ dữ liệu (trung vị để điền khuyết, trung bình/độ lệch chuẩn để chuẩn hoá, danh sách hạng mục để one-hot hoặc mã hoá category) đều nằm \textbf{bên trong} \code{sklearn.pipeline.Pipeline}~\cite{sklearn}. Khi cross-validate, Pipeline chỉ được fit trên fold huấn luyện nên fold validation không bao giờ tham gia vào việc ước lượng các tham số tiền xử lý. Hai cách biểu diễn được dùng (Bảng~\ref{tab:prep}):
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{2.6cm}p{5.4cm}p{5.4cm}}
+\toprule
+ & \textbf{Pipeline ``tree''} (\code{make_tree_pipeline}) & \textbf{Pipeline ``linear''} (\code{make_linear_pipeline}) \\
+\midrule
+Mô hình & LightGBM, XGBoost & LogReg, MLP (có scale); Random Forest (không scale) \\
+Giá trị $\pm\infty$ & \code{CleanNumeric}: $\rightarrow$ \code{NaN} & \code{CleanNumeric}: $\rightarrow$ \code{NaN} \\
+Giá trị thiếu (số) & Giữ \code{NaN} (thư viện tự học hướng rẽ nhánh cho giá trị thiếu) & \code{SimpleImputer(strategy='median')} \\
+Chuẩn hoá & Không cần & \code{StandardScaler} cho LogReg/MLP; RF không cần \\
+Biến hạng mục & Kiểu \code{category} gốc; \code{CategoryAligner} cố định danh sách hạng mục theo dữ liệu fit, hạng mục lạ $\rightarrow$ \code{NaN} & Điền giá trị phổ biến nhất rồi \code{OneHotEncoder(handle_unknown='ignore')} \\
+\bottomrule
+\end{tabular}
+\caption{Tiền xử lý theo họ mô hình (\code{src/pipelines.py}).}
+\label{tab:prep}
+\end{table}
+
+\code{CategoryAligner} cần thiết vì LightGBM/XGBoost mã hoá category thành số theo thứ tự hạng mục: nếu fold validation, holdout hoặc dữ liệu nhập từ app có tập hạng mục khác tập huấn luyện, mã số sẽ lệch và mô hình hiểu sai. Cùng một cách biểu diễn (NaN + \code{category}) được dùng xuyên suốt cho tuning, CV, fit cuối và app, để tham số tìm được trên không gian đặc trưng nào thì được đánh giá trên đúng không gian đó.
+
+\subsection{Xử lý mất cân bằng lớp}
+Với tỉ lệ vỡ nợ khoảng 8\%, nhóm dùng trọng số lớp thay vì lấy mẫu lại (resampling) để không thay đổi phân phối dữ liệu:
+\[
+\code{scale_pos_weight} = \frac{\#\text{mẫu âm}}{\#\text{mẫu dương}} \approx 11{,}387 \quad \text{(tính trên train part)}
+\]
+cho LightGBM và XGBoost; \code{class_weight='balanced'} (tương đương về ý nghĩa) cho Logistic Regression và Random Forest. \code{MLPClassifier} của scikit-learn không hỗ trợ trọng số lớp nên được huấn luyện không trọng số; AUC của MLP vẫn so sánh được với các mô hình khác vì là chỉ số xếp hạng, nhưng ngưỡng và xác suất đầu ra của MLP có thang khác, và việc thiếu trọng số lớp có thể làm MLP kém nhạy với lớp thiểu số hơn. Hệ quả của việc tăng trọng số lớp là điểm đầu ra của các mô hình boosting \textbf{không còn là xác suất thật} (bị đẩy lên cao), nên cần bước hiệu chỉnh ở Mục~\ref{sec:calib}.
+
+Với LightGBM, \code{metric='auc'} được đặt tường minh cho early stopping: nếu để mặc định (logloss), logloss trên validation xấu đi rất sớm do \code{scale_pos_weight} đẩy xác suất lên, khiến mô hình dừng quá sớm.
+
+\subsection{Các mô hình}
+\label{sec:models}
+\begin{itemize}
+    \item \textbf{Logistic Regression} -- mô hình tuyến tính ước lượng xác suất qua hàm logistic; đơn giản, nhanh, dễ diễn giải, dùng làm đường cơ sở. Cấu hình: \code{C=0.1}, \code{max_iter=2000}, \code{class_weight='balanced'}. Pipeline tuyến tính điền median rồi \code{StandardScaler}; \textbf{không} biến đổi WoE, nên đây là đường cơ sở đã chuẩn hoá, không phải scorecard WoE truyền thống (phân tích WoE/IV ở Mục~\ref{sec:woe} là bước diễn giải riêng, không đưa vào mô hình).
+    \item \textbf{Random Forest}~\cite{breiman2001rf} -- tổ hợp nhiều cây quyết định huấn luyện trên mẫu bootstrap và tập con đặc trưng ngẫu nhiên, tổng hợp bằng trung bình xác suất; giảm phương sai so với một cây đơn. Tham số chọn bằng RandomizedSearchCV.
+    \item \textbf{MLP} -- mạng nơ-ron truyền thẳng hai tầng ẩn \code{(64, 32)}, \code{alpha=1e-3}, \code{early_stopping=True} (10\% dữ liệu fit làm validation nội bộ, dừng sau 10 vòng không cải thiện, tối đa 200 vòng).
+    \item \textbf{XGBoost}~\cite{chen2016xgboost} -- gradient boosting trên cây, mỗi cây mới sửa lỗi của các cây trước, có chính quy hoá L1/L2 và \code{gamma}; dùng \code{tree_method='hist'}, \code{enable_categorical=True}. Tham số chọn bằng Optuna.
+    \item \textbf{LightGBM}~\cite{ke2017lightgbm} -- gradient boosting dựa trên histogram, phát triển cây theo lá (leaf-wise), tối ưu cho dữ liệu lớn; xử lý trực tiếp \code{NaN} và \code{category}. Tham số chọn bằng Optuna. Đây là mô hình chính dùng cho hiệu chỉnh, giải thích và app.
+\end{itemize}
+
+\subsection{Tối ưu siêu tham số}
+\label{sec:tuning}
+\subsubsection{Optuna TPE cho LightGBM và XGBoost}
+Optuna~\cite{akiba2019optuna} được dùng với bộ lấy mẫu \textit{Tree-structured Parzen Estimator} (TPE)~\cite{bergstra2011algorithms} và \code{MedianPruner(n_startup_trials=5)}. Mỗi trial chạy 3-fold stratified trên train part; trong mỗi fold, mô hình được huấn luyện tối đa 5000 cây với early stopping 100 vòng theo AUC của fold validation, và số cây tốt nhất được ghi lại. Hàm mục tiêu là AUC trung bình 3 fold; sau mỗi fold, AUC trung bình tạm thời được báo cho pruner, trial nào kém hơn trung vị của các trial trước tại cùng bước sẽ bị dừng sớm. Số cây của mô hình cuối bằng trung bình số cây tốt nhất qua 3 fold của trial tốt nhất. Không gian tìm kiếm ở Bảng~\ref{tab:space}.
+
+Early stopping trên fold validation làm điểm tuning hơi lạc quan; điểm này chỉ dùng để \textit{chọn} tham số. Điểm báo cáo là 5-fold OOF với số cây cố định và holdout chưa đụng tới. Study được lưu trong SQLite (\code{artifacts/optuna.db}) nên nếu job bị dừng, lần chạy sau chỉ chạy nốt số trial còn thiếu.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Tham số} & \textbf{LightGBM} & \textbf{XGBoost} \\
+\midrule
+\code{learning_rate} & $[0{,}02;\,0{,}15]$ (log) & $[0{,}02;\,0{,}15]$ (log) \\
+\code{num_leaves} & $[16;\,128]$ & -- \\
+\code{max_depth} & $[3;\,10]$ & $[3;\,8]$ \\
+\code{min_child_samples} / \code{min_child_weight} & $[20;\,300]$ & $[1;\,30]$ \\
+\code{colsample_bytree} & $[0{,}2;\,0{,}9]$ & $[0{,}2;\,0{,}9]$ \\
+\code{subsample} & $[0{,}6;\,1{,}0]$ & $[0{,}6;\,1{,}0]$ \\
+\code{gamma} & -- & $[0;\,5]$ \\
+\code{reg_alpha}, \code{reg_lambda} & $[10^{-8};\,10]$ (log) & $[10^{-8};\,10]$ (log) \\
+Số cây & early stopping (tối đa 5000) & early stopping (tối đa 5000) \\
+Số trial & 50 & 20 \\
+\bottomrule
+\end{tabular}
+\caption{Không gian tìm kiếm Optuna (\code{src/train.py::tune}).}
+\label{tab:space}
+\end{table}
+
+\subsubsection{RandomizedSearchCV cho Random Forest}
+Random Forest được tune bằng \code{RandomizedSearchCV}~\cite{sklearn} với \code{n_iter=12}, cùng 3-fold \code{StratifiedKFold(shuffle=True, random_state=42)}, \code{scoring='roc_auc'}, tức $12 \times 3 = 36$ lần fit. Đối tượng được tune là \textbf{toàn bộ Pipeline} (tiền xử lý được fit lại trong từng fold), \code{class_weight='balanced'} và \code{bootstrap=True} được cố định. \code{refit=False} vì bước 5-fold OOF và fit cuối mới là đánh giá chính thức. Không gian tìm kiếm: \code{n_estimators} $\in\{100, 200, 300\}$, \code{max_depth} $\in\{8, 10, 12, 16\}$, \code{min_samples_leaf} $\in\{20, 50, 100, 200\}$, \code{max_features} $\in\{\text{sqrt}, \text{log2}, 0{,}3\}$, \code{max_samples} $\in\{0{,}5; 0{,}7; 0{,}9\}$. Kết quả từng cấu hình được lưu ở \code{rf_search_results.csv}.
+
+\subsubsection{Logistic Regression và MLP}
+Hai mô hình này dùng cấu hình cố định nêu ở Mục~\ref{sec:models}, không tune: Logistic Regression đóng vai trò đường cơ sở, còn MLP chỉ để đối chiếu một họ mô hình khác. Điều này được nêu rõ khi so sánh kết quả (Mục~\ref{sec:results}).
+
+\subsubsection{Lý do lựa chọn hai phương pháp tối ưu siêu tham số}
+\label{sec:why-tuning}
+Hai phương pháp được chọn theo đặc điểm của từng mô hình và ngân sách tính toán, không phải tuỳ ý:
+
+\textbf{Optuna TPE cho LightGBM/XGBoost.} Hai mô hình boosting có nhiều siêu tham số \textit{tương tác} với nhau (ví dụ \code{learning_rate} và số cây; \code{num_leaves}, \code{max_depth} và \code{min_child_samples} cùng điều khiển độ phức tạp của cây; \code{colsample_bytree} và \code{subsample} cùng điều khiển tính ngẫu nhiên), không gian tìm kiếm có cả biến liên tục thang log, và mỗi trial tốn kém (3 fold $\times$ tối đa 5000 cây trên khoảng 164 nghìn dòng mỗi fold). Trong bối cảnh đó, tìm kiếm tuần tự dựa trên mô hình (\textit{sequential model-based optimization}) có lợi thế: TPE xây dựng hai mật độ xác suất $\ell(x)$ cho các cấu hình ``tốt'' và $g(x)$ cho các cấu hình ``kém'' từ những trial đã chạy, rồi ưu tiên lấy mẫu ở nơi tỉ số $\ell(x)/g(x)$ lớn~\cite{bergstra2011algorithms}. Như vậy các trial sau học từ các trial trước, phù hợp khi chỉ chạy được vài chục trial. Optuna bổ sung cơ chế \textit{pruning} để dừng sớm các trial kém sau một hai fold, và lưu study vào cơ sở dữ liệu để tiếp tục khi bị gián đoạn~\cite{akiba2019optuna}. Trên thực tế, trong 50 trial của LightGBM có 25 trial hoàn thành và 25 trial bị prune (đọc từ \code{optuna_lgbm_trials.csv}), tức một nửa số trial được dừng trước khi chạy đủ 3 fold.
+
+\textbf{RandomizedSearchCV cho Random Forest.} Random Forest có ít siêu tham số nhạy hơn và khá bền với lựa chọn tham số~\cite{breiman2001rf}; chỉ cần một không gian rời rạc nhỏ quanh các giá trị hợp lý (5 tham số, 432 tổ hợp). Bergstra và Bengio~\cite{bergstra2012random} chỉ ra rằng khi chỉ một vài siêu tham số thực sự quan trọng, tìm kiếm ngẫu nhiên hiệu quả hơn tìm kiếm lưới với cùng số lần thử, vì mỗi lần thử khám phá một giá trị mới của từng tham số thay vì lặp lại các giá trị cũ. Mỗi lần thử độc lập với các lần khác nên dễ song song, không cần mô hình thay thế, và \code{RandomizedSearchCV} của scikit-learn~\cite{sklearn,sklearn_gridsearch} tích hợp trực tiếp với Pipeline (tiền xử lý fit lại trong từng fold). Ngoài ra đây cũng là công cụ được nêu trong yêu cầu của môn học. Với RF, mỗi lần fit trên train part đã tốn đáng kể thời gian (Pipeline one-hot + vài trăm cây sâu), nên một ngân sách nhỏ (12 cấu hình) là hợp lý.
+
+\textbf{Khi nào hai cách gần như tương đương?} Khi ngân sách rất nhỏ (vài trial đầu của TPE vốn là lấy mẫu ngẫu nhiên để khởi động) hoặc khi bề mặt mục tiêu gần như phẳng theo hầu hết tham số, TPE gần như không hơn tìm kiếm ngẫu nhiên. Lợi thế của TPE thể hiện khi số trial đủ lớn để mô hình mật độ học được vùng tốt.
+
+\textbf{Tính công bằng khi so sánh.} Cả hai phương pháp dùng \textbf{cùng một cách chia 3-fold} (\code{StratifiedKFold(3, shuffle=True, random_state=42)} trên cùng train part), cùng chỉ số mục tiêu (ROC-AUC), và đều \textbf{không chạm vào holdout}. Sau khi chọn tham số, mọi mô hình đi qua \textbf{cùng một} vòng 5-fold OOF, cùng fit cuối và cùng một lần chấm holdout. Tuy nhiên ngân sách tuning không bằng nhau (LGBM 50 trial, XGB 20 trial, RF 12 cấu hình, LogReg/MLP không tune), và điểm tuning của Optuna có early stopping nên hơi lạc quan hơn điểm của RandomizedSearchCV. Vì vậy báo cáo so sánh mô hình bằng điểm 5-fold OOF và holdout, \textbf{không} so sánh trực tiếp các điểm tuning với nhau.
+
+\subsection{Thí nghiệm chọn đặc trưng}
+\label{sec:fs}
+Sau khi có LightGBM cuối (fit trên toàn bộ train part), các đặc trưng có \textbf{gain $=0$} (mô hình không hề dùng để chia nhánh) bị loại, rồi một bản \code{lgbm_fs} với cùng tham số được chạy lại 5-fold OOF, fit cuối và chấm holdout. Lưu ý: danh sách được chọn từ mô hình fit trên toàn bộ train part, nên điểm OOF của bản rút gọn có thể hơi lạc quan; điểm holdout vẫn sạch. Forward/backward selection đầy đủ là hướng phát triển (tốn kém hơn nhiều).
+
+\subsection{Chỉ số đánh giá}
+\label{sec:metrics}
+Gọi $y$ là nhãn thật, $\hat p$ là điểm mô hình. Các chỉ số được tính trong \code{src/metrics.py}:
+\begin{itemize}
+    \item \textbf{ROC-AUC}~\cite{fawcett2006roc}: xác suất mô hình xếp một khách xấu ngẫu nhiên cao hơn một khách tốt ngẫu nhiên; không phụ thuộc ngưỡng. Mốc ngẫu nhiên là 0,5.
+    \item \textbf{Gini} $= 2\cdot\text{AUC} - 1$: cách ngành ngân hàng hay báo cáo AUC (0 là ngẫu nhiên, 1 là hoàn hảo).
+    \item \textbf{KS} $= \max_t |\text{TPR}(t) - \text{FPR}(t)|$: khoảng cách lớn nhất giữa hàm phân phối tích luỹ điểm số của khách xấu và khách tốt.
+    \item \textbf{PR-AUC} (average precision)~\cite{saito2015pr}: nhạy với lớp hiếm, cho biết độ ``sạch'' của nhóm bị gắn cờ. Mốc ngẫu nhiên của PR-AUC bằng tỉ lệ vỡ nợ (khoảng 0,08), \textbf{không phải} 0,5.
+    \item \textbf{Precision, Recall, F1 và ma trận nhầm lẫn} (TN, FP, FN, TP) tại một ngưỡng $t$: dự đoán vỡ nợ khi $\hat p \geq t$.
+\end{itemize}
+
+\subsection{Chọn ngưỡng phân loại}
+\label{sec:threshold}
+Các chỉ số phụ thuộc ngưỡng phải dùng ngưỡng chọn \textbf{không nhìn holdout}. Báo cáo dùng hai loại ngưỡng cho hai mục đích:
+\begin{enumerate}
+    \item \textbf{So sánh mô hình (notebook 05--06, \code{metrics_summary.json}):} với mỗi mô hình, ngưỡng làm F1 lớn nhất được tìm trên \textbf{OOF} (\code{best_f1_threshold}) rồi áp nguyên cho holdout. Chọn ngưỡng trên holdout sẽ cho kết quả lạc quan.
+    \item \textbf{Quyết định nghiệp vụ (notebook 06, dùng trong app):} trên xác suất \textit{đã hiệu chỉnh} của LightGBM, ngưỡng làm tổng chi phí $C_{FP}\cdot FP + C_{FN}\cdot FN$ nhỏ nhất trên OOF (\code{cost_optimal_threshold}). FN (duyệt nhầm khách sẽ vỡ nợ) gây mất vốn, FP (từ chối nhầm khách tốt) gây mất lợi nhuận. Tỉ lệ chi phí là \textbf{giả định nghiệp vụ} (không có trong dữ liệu): FN đắt gấp 5 lần FP cho ngưỡng \textit{từ chối} và gấp 10 lần cho ngưỡng \textit{xem xét}. Theo lý thuyết quyết định Bayes với xác suất đã hiệu chỉnh~\cite{elkan2001cost}, ngưỡng tối ưu xấp xỉ $C_{FP}/(C_{FP}+C_{FN})$, tức $1/6 \approx 0{,}167$ và $1/11 \approx 0{,}091$; ngưỡng tìm bằng số được so với giá trị lý thuyết này để kiểm tra. Ba nhóm quyết định: \textit{Từ chối} nếu PD $\geq$ ngưỡng 5:1; \textit{Xem xét thủ công} nếu nằm giữa ngưỡng 10:1 và 5:1 (vùng mà quyết định đổi khi giả định chi phí thay đổi); \textit{Duyệt} nếu dưới ngưỡng 10:1.
+\end{enumerate}
+
+\subsection{Hiệu chỉnh xác suất và thang điểm mô phỏng}
+\label{sec:calib}
+Do huấn luyện với \code{scale_pos_weight} $\approx 11$, điểm của LightGBM không phải xác suất vỡ nợ thật. Nhóm dùng \textbf{Isotonic Regression}~\cite{zadrozny2002transforming,niculescu2005predicting} fit trên dự đoán \textbf{OOF} của LightGBM (mỗi điểm OOF đến từ mô hình chưa thấy dòng đó, nên không rò rỉ) rồi kiểm tra trên holdout bằng biểu đồ reliability. Isotonic là hàm không giảm nên gần như giữ nguyên thứ tự xếp hạng; AUC chỉ thay đổi nhẹ do một số điểm bị gộp bằng nhau. Bộ hiệu chỉnh được lưu ở \code{models/calibrator_isotonic.joblib}.
+
+Xác suất đã hiệu chỉnh (PD) được đổi sang điểm theo công thức scorecard log-odds tuyến tính~\cite{siddiqi2006credit} (\code{src/scoring.py}):
+\[
+\text{score} = \text{offset} + \text{factor}\cdot\ln\frac{1-\text{PD}}{\text{PD}},\quad
+\text{factor} = \frac{\text{PDO}}{\ln 2},\quad
+\text{offset} = \text{base\_score} - \text{factor}\cdot\ln(\text{base\_odds}),
+\]
+với \code{base_score = 650} tại odds tốt:xấu $=30{:}1$ (PD $=1/31\approx3{,}2\%$) và \code{PDO = 40} (odds gấp đôi thì cộng 40 điểm), suy ra factor $\approx 57{,}71$ và offset $\approx 453{,}72$; điểm được cắt vào $[300; 850]$. Hàm này đơn điệu giảm theo PD nên không đổi thứ tự xếp hạng (AUC không đổi). Đây là thang \textbf{mô phỏng} để minh hoạ cách ngân hàng trình bày, \textbf{không phải} điểm FICO (công thức FICO là độc quyền).
+
+\subsection{Checkpoint và khả năng chạy tiếp}
+Huấn luyện toàn bộ mất vài giờ trên laptop, nên \code{src/train.py} lưu checkpoint cho từng mô hình: sau khi một mô hình xong 5-fold OOF, fit cuối và dự đoán holdout, kết quả được ghi vào \code{artifacts/checkpoints/<model>/} gồm \code{oof.npy}, \code{holdout.npy}, \code{model.joblib} và \code{_DONE.json} (fingerprint, metric từng fold, thời gian). Dữ liệu được ghi vào thư mục tạm \code{<model>.partial} rồi mới đổi tên, nên job bị dừng giữa chừng không để lại checkpoint dở. Fingerprint là mã băm của danh sách ID train/holdout, nhãn, danh sách đặc trưng và tham số mô hình; checkpoint chỉ được dùng lại khi khớp. Chạy lại đúng lệnh cũ sẽ bỏ qua các mô hình đã xong (\code{--no-resume} để chạy lại tất cả). Cờ \code{--smoke} chạy thử nhanh trên một mẫu nhỏ và ghi vào \code{artifacts/smoke/} (không ghi đè bản chính trong \code{artifacts/}); script không còn cờ \code{--version}.

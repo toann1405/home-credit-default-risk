@@ -1,0 +1,158 @@
+\section{Kết quả và đánh giá mô hình - Results \& Evaluation}
+\label{sec:results}
+
+Mọi con số trong mục này được đọc từ \code{artifacts/} (\code{metrics_summary.json}, \code{metrics_table_all.csv}, \code{timings.json}, \code{best_params.json}, \code{optuna_*_trials.csv}, \code{rf_search_results.csv}, \code{scoring_config.json}) và output của notebook 05--06. Các hình ROC/PR, KS, hiệu chỉnh, Optuna và ngưỡng chi phí được vẽ lại từ đúng các file dự đoán đó, theo cùng mã vẽ trong notebook (notebook đã \code{plt.show()} nhưng không lưu PNG).
+
+\subsection{Kết quả tối ưu siêu tham số}
+Bảng~\ref{tab:tuneres} tóm tắt kết quả tuning. Số liệu của LightGBM: 50 trial, trong đó 25 hoàn thành và 25 bị prune, AUC 3-fold tốt nhất 0,78916 sau 69,6 phút. Với XGBoost, Optuna được đặt 20 trial; file \code{optuna_xgb_trials.csv} có 21 bản ghi vì trial 18 (\texttt{FAIL}) còn lại từ lần chạy bị gián đoạn, cộng 16 trial hoàn thành và 4 bị prune. AUC 3-fold tốt nhất là 0,78811 tại trial 20, sau 105,9 phút. RandomizedSearchCV của Random Forest duyệt 12 cấu hình $\times$ 3 fold, AUC 3-fold tốt nhất 0,76595 sau 43,5 phút. Đây là điểm \textit{tuning} (có early stopping trên fold validation với boosting), chỉ dùng để chọn tham số.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mô hình} & \textbf{Phương pháp} & \textbf{Số trial} & \textbf{AUC 3-fold tốt nhất} & \textbf{Phút} \\
+\midrule
+LightGBM & Optuna TPE & 50 (25 prune) & 0,78916 & 69,6 \\
+XGBoost & Optuna TPE & 20 (16 xong, 4 prune, 1 FAIL) & 0,78811 & 105,9 \\
+Random Forest & RandomizedSearchCV & 12 $\times$ 3 fold & 0,76595 & 43,5 \\
+\bottomrule
+\end{tabular}
+\caption{Kết quả tối ưu siêu tham số trên train part (nguồn: \code{optuna_*_trials.csv}, \code{rf_search_results.csv}, \code{timings.json}).}
+\label{tab:tuneres}
+\end{table}
+
+Tham số tốt nhất (từ \code{best_params.json}):
+\begin{itemize}
+    \item LightGBM: \code{learning_rate} $\approx 0{,}0227$, \code{num_leaves} $=26$, \code{max_depth} $=3$, \code{min_child_samples} $=163$, \code{colsample_bytree} $\approx 0{,}206$, \code{subsample} $\approx 0{,}858$, \code{reg_alpha} $\approx 3{,}8\times10^{-8}$, \code{reg_lambda} $\approx 0{,}060$, số cây $=2502$. Cây nông (\code{max_depth = 3}), tốc độ học nhỏ, nhiều cây và mỗi cây chỉ dùng khoảng 20\% số cột cho thấy mô hình được chính quy hoá mạnh, phù hợp với dữ liệu nhiều đặc trưng tương quan.
+    \item XGBoost: \code{learning_rate} $\approx 0{,}0450$, \code{max_depth} $=3$, \code{min_child_weight} $=25$, \code{subsample} $\approx 0{,}792$, \code{colsample_bytree} $\approx 0{,}688$, \code{gamma} $\approx 2{,}72$, \code{reg_alpha} $\approx 4{,}8\times10^{-7}$, \code{reg_lambda} $\approx 4{,}1\times10^{-6}$, số cây $=1040$. Cũng là cây nông, có \code{gamma} khá lớn nên việc tạo nhánh bị kiểm soát chặt.
+    \item Random Forest: \code{n_estimators} $=200$, \code{max_depth} $=16$, \code{min_samples_leaf} $=50$, \code{max_features} $=0{,}3$, \code{max_samples} $=0{,}9$.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\linewidth]{Images/eval/optuna_history.png}
+\caption{Lịch sử tối ưu bằng Optuna: AUC 3-fold của các trial hoàn thành và đường tốt nhất tích luỹ (nguồn: \code{optuna_lgbm_trials.csv}, \code{optuna_xgb_trials.csv}; vẽ theo \code{05_modeling.ipynb}, mục 2).}
+\label{fig:optuna}
+\end{figure}
+
+\subsection{So sánh giữa các thuật toán: 5-fold OOF và holdout}
+Bảng~\ref{tab:main} là bảng kết quả chính. AUC từng fold cho biết độ ổn định; nếu AUC OOF và AUC holdout gần nhau thì quy trình không lạc quan quá mức. Độ lệch chuẩn qua 5 fold được tính bằng \code{numpy.std} (mặc định, như notebook 05) rồi làm tròn 4 chữ số thập phân, thống nhất với bảng in trong \code{05_modeling.ipynb}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Mô hình} & \textbf{CV AUC} & \textbf{OOF AUC} & \textbf{HO AUC} & \textbf{HO Gini} & \textbf{HO KS} & \textbf{HO PR-AUC} \\
+\midrule
+LightGBM & $0{,}7904 \pm 0{,}0011$ & 0,7904 & 0,7947 & 0,5893 & 0,4469 & 0,2967 \\
+XGBoost & $0{,}7889 \pm 0{,}0008$ & 0,7889 & 0,7936 & 0,5871 & 0,4472 & 0,2946 \\
+Random Forest & $0{,}7666 \pm 0{,}0022$ & 0,7666 & 0,7709 & 0,5418 & 0,4065 & 0,2574 \\
+Logistic Regression & $0{,}7762 \pm 0{,}0014$ & 0,7762 & 0,7794 & 0,5589 & 0,4303 & 0,2667 \\
+MLP & $0{,}7709 \pm 0{,}0012$ & 0,7705 & 0,7735 & 0,5470 & 0,4172 & 0,2563 \\
+\midrule
+LightGBM (chọn đặc trưng) & $0{,}7904 \pm 0{,}0014$ & 0,7904 & 0,7953 & 0,5905 & 0,4473 & 0,2981 \\
+\bottomrule
+\end{tabular}
+\caption{Kết quả 5-fold OOF và holdout (HO = holdout; CV AUC là trung bình $\pm$ độ lệch chuẩn qua 5 fold; nguồn: \code{metrics_summary.json}, \code{metrics_table_all.csv}). Mốc ngẫu nhiên: AUC 0,5; Gini 0; KS 0; PR-AUC $\approx$ tỉ lệ vỡ nợ 0,0807.}
+\label{tab:main}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccccccc}
+\toprule
+\textbf{Mô hình} & \textbf{Ngưỡng (OOF)} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{TN} & \textbf{FP} & \textbf{FN} & \textbf{TP} \\
+\midrule
+LightGBM & 0,6790 & 0,2853 & 0,4506 & 0,3494 & 50{,}934 & 5{,}604 & 2{,}728 & 2{,}237 \\
+XGBoost & 0,6789 & 0,2855 & 0,4538 & 0,3505 & 50{,}900 & 5{,}638 & 2{,}712 & 2{,}253 \\
+Random Forest & 0,5341 & 0,2492 & 0,4455 & 0,3197 & 49{,}875 & 6{,}663 & 2{,}753 & 2{,}212 \\
+Logistic Regression & 0,6824 & 0,2641 & 0,4427 & 0,3308 & 50{,}414 & 6{,}124 & 2{,}767 & 2{,}198 \\
+MLP & 0,1667 & 0,2433 & 0,4783 & 0,3225 & 49{,}150 & 7{,}388 & 2{,}590 & 2{,}375 \\
+LightGBM (chọn đặc trưng) & 0,6556 & 0,2732 & 0,4947 & 0,3520 & 50{,}003 & 6{,}535 & 2{,}509 & 2{,}456 \\
+\bottomrule
+\end{tabular}
+\caption{Chỉ số phụ thuộc ngưỡng trên holdout, với ngưỡng F1 tốt nhất chọn trên OOF (nguồn: \code{metrics_summary.json}). Ngưỡng của MLP thấp hơn rõ vì MLP không dùng \code{scale_pos_weight} nên điểm nằm gần tỉ lệ lớp (trung bình khoảng 0,09).}
+\label{tab:threshold}
+\end{table}
+
+\textbf{Nhận xét.} Trên holdout, thứ tự AUC (và Gini) là LightGBM rút gọn (0,7953) $\approx$ LightGBM đủ đặc trưng (0,7947) $>$ XGBoost (0,7936) $>$ Logistic Regression (0,7794) $>$ MLP (0,7735) $>$ Random Forest (0,7709). Hai mô hình boosting hơn đường cơ sở Logistic Regression khoảng 0,014--0,016 AUC; Random Forest dù đã được tune vẫn đứng cuối, phù hợp với việc cây túi (bagging) thường kém hơn boosting trên dữ liệu bảng nhiều đặc trưng tương quan và \code{min_samples_leaf}$=50$ khá bảo thủ. KS holdout của ba mô hình boosting gần nhau (0,4469--0,4473); XGBoost nhỉnh hơn LightGBM đủ đặc trưng một chút về KS (0,4472 so với 0,4469) nhưng kém hơn về AUC và PR-AUC. AUC holdout cao hơn OOF khoảng 0,004 ở \emph{mọi} mô hình, nên đây nhiều khả năng là holdout hơi ``dễ'' hơn một chút chứ không phải một mô hình bị lạc quan riêng. Độ lệch chuẩn qua 5 fold nhỏ (0,0008--0,0022), các mô hình boosting ổn định nhất. Logistic Regression và MLP không được tune, nên so sánh với chúng là so với đường cơ sở, không phải phiên bản tốt nhất của hai thuật toán này. MLP có OOF AUC (0,7705) hơi thấp hơn trung bình 5 fold (0,7709) vì AUC trên vector OOF ghép lại không nhất thiết bằng trung bình AUC từng fold.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\linewidth]{Images/eval/roc_pr_holdout.png}
+\caption{ROC và Precision--Recall trên holdout (nguồn: \code{holdout_predictions.parquet}; vẽ theo \code{06_evaluation.ipynb}, mục 2).}
+\label{fig:rocpr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\linewidth]{Images/eval/ks_lgbm_holdout.png}
+\caption{Biểu đồ KS của LightGBM trên holdout (CDF điểm chưa hiệu chỉnh của khách tốt và khách xấu). KS tính từ đường ROC bằng 0,4469 (nguồn: \code{06_evaluation.ipynb}, mục 3).}
+\label{fig:ks}
+\end{figure}
+
+\subsection{Thí nghiệm chọn đặc trưng}
+Số đặc trưng có gain $>0$ trong LightGBM cuối là 259 / 297 (38 cột gain $=0$ bị loại). LightGBM đủ đặc trưng và bản rút gọn có OOF AUC đều bằng 0,7904 (lần lượt 0,790357 và 0,790361 nếu giữ nhiều chữ số hơn); holdout AUC là 0,7947 và 0,7953 (0,794655 và 0,795252). Holdout không giảm, thậm chí tăng nhẹ, nên bản 259 đặc trưng có thể dùng thay cho bản đủ. Tuy nhiên, danh sách cột được chọn từ mô hình đã fit trên \emph{toàn bộ} train part rồi mới chạy lại 5-fold, nên điểm OOF của bản rút gọn hơi lạc quan (Mục~\ref{sec:fs}) --- dù trong thực tế hai OOF gần như trùng nhau.
+
+\subsection{Hiệu chỉnh xác suất}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.52\linewidth]{Images/eval/calibration_lgbm.png}
+\caption{Hiệu chỉnh xác suất của LightGBM trên holdout: trước và sau Isotonic (15 bin theo phân vị). Nguồn: \code{06_evaluation.ipynb}, mục 4.}
+\label{fig:calib}
+\end{figure}
+AUC holdout trước/sau hiệu chỉnh: 0,7947 / 0,7947 (Isotonic gần như giữ nguyên thứ tự xếp hạng). PD trung bình trên holdout trước/sau hiệu chỉnh: 0,3790 / 0,0815, so với tỉ lệ vỡ nợ thật 0,0807. Điểm thô bị đẩy lên rất cao vì huấn luyện với \code{scale_pos_weight} $\approx 11{,}39$: mô hình tối ưu AUC chứ không tối ưu xác suất, nên đường ``chưa hiệu chỉnh'' nằm lệch khỏi đường chéo. Sau Isotonic, PD trung bình bám sát tỉ lệ vỡ nợ thật và đường reliability sát đường chéo hơn rõ rệt.
+
+\subsection{Ngưỡng theo chi phí và nhóm quyết định}
+\label{sec:costbands}
+Ngưỡng được tìm trên PD đã hiệu chỉnh của OOF, rồi áp dụng lên holdout. Ngưỡng từ chối (FN:FP $=5{:}1$) là 0,1721 (lý thuyết $1/6 \approx 0{,}1667$); ngưỡng xem xét (10:1) là 0,0961 (lý thuyết $1/11 \approx 0{,}0909$). Trên thang điểm mô phỏng: từ chối nếu điểm $\leq 544$, xem xét nếu $544 <$ điểm $\leq 583$ (các giá trị gốc trong \code{scoring_config.json}: \code{reject_score} $=544{,}38$, \code{review_score} $=583{,}08$).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Nhóm} & \textbf{Số hồ sơ} & \textbf{Tỉ trọng} & \textbf{Tỉ lệ vỡ nợ thực tế} \\
+\midrule
+Duyệt & 43{,}486 & 70,71\% & 3,40\% \\
+Xem xét thủ công & 10{,}176 & 16,55\% & 12,28\% \\
+Từ chối & 7{,}841 & 12,75\% & 28,53\% \\
+\bottomrule
+\end{tabular}
+\caption{Phân bổ 61{,}503 hồ sơ holdout theo ba nhóm quyết định (nguồn: \code{06_evaluation.ipynb}, mục 5, với ngưỡng trong \code{scoring_config.json}).}
+\label{tab:bands}
+\end{table}
+
+Ba nhóm tách rủi ro đúng hướng: nhóm Duyệt (70,7\% hồ sơ) có tỉ lệ vỡ nợ 3,40\%, thấp hơn khoảng 2,4 lần tỉ lệ chung (8,07\%); nhóm xem xét 12,28\%; nhóm từ chối 28,53\%, cao hơn khoảng 3,5 lần tỉ lệ chung. Hai ngưỡng này là giả định chi phí, khác ngưỡng F1 dùng để so sánh mô hình ở Bảng~\ref{tab:threshold}. Với LightGBM, ngưỡng từ chối 0,1721 trên PD đã hiệu chỉnh cho cùng một ma trận nhầm lẫn holdout như ngưỡng F1 0,679 trên điểm thô (TN 50{,}934, FP 5{,}604, FN 2{,}728, TP 2{,}237), vì Isotonic đơn điệu nên hai ngưỡng tương ứng cùng một điểm cắt trên thang xếp hạng.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\linewidth]{Images/eval/cost_and_score.png}
+\caption{(a) Tổng chi phí theo ngưỡng PD trên OOF, FN:FP $=5{:}1$; (b) phân phối điểm mô phỏng 300--850 của khách tốt/xấu trên holdout kèm hai ngưỡng. Nguồn: \code{06_evaluation.ipynb}, mục 5--6, vẽ lại từ OOF/holdout và \code{scoring_config.json}.}
+\label{fig:cost}
+\end{figure}
+
+\subsection{Thời gian chạy}
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Mô hình} & \textbf{Tuning (phút)} & \textbf{5-fold CV (phút)} & \textbf{Fit cuối (phút)} \\
+\midrule
+LightGBM & 69,6 (dùng lại) & 6,0 & 1,5 \\
+XGBoost & 105,9 & 3,7 & 0,9 \\
+Random Forest & 43,5 & 27,2 & 8,8 \\
+Logistic Regression & -- & 1,5 & 0,3 \\
+MLP & -- & 3,3 & 0,8 \\
+LightGBM (chọn đặc trưng) & -- & 6,6 & 1,7 \\
+\bottomrule
+\end{tabular}
+\caption{Thời gian chạy đo thật, làm tròn 1 chữ số thập phân (nguồn: \code{timings.json}). Máy huấn luyện: Intel Core i5-13420H (8 nhân / 12 luồng), 16\,GB RAM, \code{--n-jobs 6}. Trường \code{this_run_total_min} của lần chạy resume cuối cùng là 123,1 phút (không phải tổng của mọi bước, vì Optuna LightGBM đã dùng lại checkpoint và Optuna XGBoost bị gián đoạn rồi chạy tiếp).}
+\label{tab:timings}
+\end{table}

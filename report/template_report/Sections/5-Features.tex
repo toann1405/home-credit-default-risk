@@ -1,0 +1,125 @@
+\section{Xây dựng đặc trưng và hợp nhất dữ liệu - Feature Engineering}
+\label{sec:fe}
+
+Sau giai đoạn EDA, nhóm chuyển các insight thành đặc trưng có thể đưa trực tiếp vào mô hình. Phần lõi nằm trong \code{src/build_features.py}, được gọi bởi script \code{src/run_features.py}. Script đọc từng bảng phụ, tổng hợp về cấp khách hàng rồi giải phóng bộ nhớ ngay (máy phát triển có 16 GB RAM), sau đó ghép các bảng tổng hợp vào \code{application_train} và \code{application_test}.
+
+Hai nguyên tắc chống rò rỉ được giữ ở bước này:
+\begin{itemize}
+    \item \textbf{Không đặc trưng nào dùng \code{TARGET}}.
+    \item \textbf{Mọi phép tổng hợp chỉ tính trong phạm vi một \code{SK_ID_CURR}} (đếm, trung bình, max, \dots\ trên lịch sử của chính khách hàng đó), không học tham số nào từ toàn bộ dữ liệu. Do đó tính đặc trưng trước khi tách holdout không làm rò rỉ thông tin giữa các khách hàng. Các bước có ``học'' từ dữ liệu (điền khuyết, chuẩn hoá, mã hoá hạng mục, lọc cột thiếu) được đặt sau bước tách holdout (Mục~\ref{sec:method}).
+\end{itemize}
+
+\subsection{Đặc trưng từ từng bảng dữ liệu}
+Bảng~\ref{tab:fegroups} tóm tắt các hàm và nhóm đặc trưng; số lượng được đếm trong \code{04_feature_engineering.ipynb}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{3.3cm}p{3.3cm}cp{6.2cm}}
+\toprule
+\textbf{Bảng} & \textbf{Hàm} & \textbf{Số cột} & \textbf{Ý tưởng nghiệp vụ chính} \\
+\midrule
+\code{application} & \code{create_app_features} & 147 & 120 cột gốc + 27 cột mới: tuổi, thâm niên, tỉ lệ vay/thu nhập, trả/thu nhập, thời hạn vay, tổng hợp \code{EXT_SOURCE_*}, \code{CREDIT_DOWNPAYMENT} \\
+\code{bureau} & \code{aggregate_bureau} & 60 & Số khoản vay, quá hạn, tỉ lệ dư nợ, khoản vay mới, tỉ lệ từng loại hạng mục \\
+\code{installments_payments} & \code{aggregate_installments} & 50 & Trả trễ, trả thiếu; hành vi gần đây (365/180/90 ngày, 5/20 kỳ cuối) \\
+\code{previous_application} & \code{aggregate_previous} & 45 & Số lần được duyệt/bị từ chối, xin nhiều hơn được duyệt, lãi ngầm định, 3/5 hồ sơ gần nhất, hồ sơ cuối \\
+\code{POS_CASH_balance} & \code{aggregate_pos_cash} & 15 & Quá hạn hằng tháng, số kỳ còn phải trả, hợp đồng đã tất toán, 12 tháng gần nhất \\
+\midrule
+\textbf{Tổng} & & \textbf{317} & (không tính \code{SK_ID_CURR}, \code{TARGET}) \\
+\bottomrule
+\end{tabular}
+\caption{Các nhóm đặc trưng sau bước feature engineering.}
+\label{tab:fegroups}
+\end{table}
+
+\subsubsection{Bảng application}
+Hàm \code{create_app_features()} xử lý giá trị giữ chỗ \code{DAYS_EMPLOYED = 365243} $\rightarrow$ \code{NaN} và tạo 27 đặc trưng mới:
+\begin{itemize}
+    \item \textbf{Chuyển đổi và gom nhóm:} \code{AGE}, \code{YEARS_EMPLOYED}, \code{AGE_GROUP}, \code{YEARS_EMPLOYED_GROUP}, \code{CHILDREN_RATIO}, \code{CHILDREN_GROUPED}, \code{FAM_MEMBERS_GROUPED}.
+    \item \textbf{Tổng hợp cờ:} \code{TOTAL_ADDRESS_MISMATCH} (tổng 6 cờ lệch địa chỉ vùng/thành phố giữa nơi đăng ký, nơi sống, nơi làm việc), \code{TOTAL_BUREAU_REQ} (tổng số lần tra cứu tín dụng).
+    \item \textbf{Tỉ lệ tài chính:} \code{CREDIT_INCOME_PERCENT} $=$ \code{AMT_CREDIT}/\code{AMT_INCOME_TOTAL}, \code{ANNUITY_INCOME_PERCENT}, \code{PAYMENT_RATE} $=$ \code{AMT_ANNUITY}/\code{AMT_CREDIT}, \code{CREDIT_TERM} $=$ \code{AMT_CREDIT}/\code{AMT_ANNUITY} (thời hạn vay ước lượng), \code{DAYS_EMPLOYED_PERCENT}, \code{INCOME_PER_PERSON}, \code{GOODS_PRICE_CREDIT_RATIO}.
+    \item \textbf{Điểm bên thứ ba:} \code{EXT_SOURCE_MEAN/MIN/MAX/VAR/PROD}, tương tác \code{EXT1_EXT2_INTERACTION}, \code{EXT2_EXT3_INTERACTION}, \code{EXT_CREDIT_RATIO}. Phương sai đo mức ``bất đồng'' giữa các nguồn chấm điểm.
+    \item \textbf{Tín hiệu xã hội:} \code{SOCIAL_DEF_30_RATIO}, \code{SOCIAL_DEF_60_RATIO} (tỉ lệ người quen vỡ nợ).
+    \item \textbf{Khoản tự trả trước:} \code{CREDIT_DOWNPAYMENT} $=$ \code{AMT_GOODS_PRICE} $-$ \code{AMT_CREDIT}. Ý tưởng này lấy từ bài viết giải pháp hạng nhất của cuộc thi~\cite{kaggle_1st}. Hai tỉ lệ khác trong bài viết đó (credit/annuity, credit/goods\_price) đã có dưới dạng \code{CREDIT_TERM} và nghịch đảo của \code{GOODS_PRICE_CREDIT_RATIO}, nên không thêm lại để tránh cột trùng làm ``chia'' importance giữa các bản sao.
+\end{itemize}
+
+\subsubsection{Bảng bureau}
+Trước khi \code{groupby}, hàm \code{aggregate_bureau()} tạo các cờ ở cấp khoản vay từ insight EDA: \code{HAS_OVERDUE} (có ngày quá hạn hoặc dư nợ quá hạn $>0$), \code{NEW_LOAN_UNDER_3M} (\code{DAYS_CREDIT} $\geq -90$), \code{ACTIVE_AND_OVERDUE}, \code{DEBT_RATIO} và \code{HIGH_DEBT_RATIO} ($>0{,}8$). Sau đó tổng hợp theo \code{SK_ID_CURR} bằng min/max/mean/sum/var cho biến số, trung bình của one-hot cho biến hạng mục (tỉ lệ khoản vay theo trạng thái, loại tiền, loại tín dụng), và bổ sung \code{BUREAU_ACTIVE_COUNT}, \code{BUREAU_CLOSED_COUNT}, \code{BUREAU_TOTAL_DEBT_RATIO}.
+
+\subsubsection{Bảng installments\_payments}
+Hàm \code{aggregate_installments()} tạo ở cấp kỳ trả góp: \code{PAYMENT_PERCENT}, \code{PAYMENT_DIFF}, \code{IS_UNDERPAID}, \code{DPD} (số ngày trả trễ, cắt dưới 0), \code{DBD} (số ngày trả sớm), \code{IS_LATE}; rồi tổng hợp về cấp khách hàng (ví dụ \code{INSTAL_IS_LATE_MEAN} là tỉ lệ kỳ trả trễ, \code{INSTAL_DPD_MAX} là số ngày trễ lớn nhất, \code{INSTAL_COUNT} là số kỳ). Từ insight ``hành vi gần đây quan trọng hơn trung bình cả đời'', hàm \code{_installment_window_features()} tính lại một số chỉ số trên cửa sổ 365/180/90 ngày trước ngày nộp hồ sơ (\code{DAYS_INSTALMENT} $\geq -W$) và trên 5/20 kỳ gần nhất, ví dụ \code{INSTAL_L365D_IS_LATE_MEAN}, \code{INSTAL_LAST5_DPD_MEAN}.
+
+\subsubsection{Bảng previous\_application}
+Hàm \code{aggregate_previous()} tổng hợp các hồ sơ vay trước đây tại Home Credit. Ý tưởng nghiệp vụ: bị từ chối nhiều lần nghĩa là tổ chức đã từng đánh giá người này rủi ro (\code{PREV_REFUSED_COUNT}, \code{PREV_REFUSED_RATE}); xin nhiều hơn được duyệt (\code{APP_CREDIT_RATIO} $>1$) nghĩa là bị cắt hạn mức; lãi ngầm định cao (\code{SIMPLE_INTEREST} $= (\text{annuity}\times\text{số kỳ} - \text{credit})/\text{credit}$) cho biết khách thuộc nhóm giá rủi ro cao; và các hồ sơ gần nhất (3/5 hồ sơ cuối, hồ sơ cuối cùng) phản ánh tình hình hiện tại tốt hơn hồ sơ cũ. Ba thuộc tính hạng mục của hồ sơ cuối (\code{PREV_LAST_PRODUCT_COMBINATION}, \code{PREV_LAST_CONTRACT_STATUS}, \code{PREV_LAST_YIELD_GROUP}) được giữ ở kiểu \code{category}.
+
+\subsubsection{Bảng POS\_CASH\_balance}
+Hàm \code{aggregate_pos_cash()} tổng hợp số dư hằng tháng của các khoản vay POS/tiền mặt cũ: số ngày quá hạn (\code{POS_SK_DPD_MAX/MEAN}, \code{POS_SK_DPD_DEF_*}), tỉ lệ tháng bị quá hạn (\code{POS_DPD_POSITIVE_RATE}), số kỳ còn phải trả ở tháng mới nhất của mỗi khoản (\code{POS_LATEST_*}), số hợp đồng đã tất toán (\code{POS_COMPLETED_COUNT}) và quá hạn trong 12 tháng gần nhất (\code{POS_L12M_*}).
+
+\subsection{Hợp nhất dữ liệu và kiểm tra toàn vẹn}
+Hàm \code{merge_features()} gọi \code{create_app_features()} rồi left-join lần lượt các bảng tổng hợp theo \code{SK_ID_CURR}; khách hàng không có lịch sử ở một bảng sẽ nhận \code{NaN}. Các bảng phụ chỉ được tổng hợp \textbf{một lần} và dùng chung cho cả train và test (kết quả như nhau vì tổng hợp theo từng khách hàng), giúp tiết kiệm thời gian và RAM.
+
+Kết quả (log \code{features.log}): tập train có kích thước $(307{,}511 \times 319)$, tập test $(48{,}744 \times 318)$. Thời gian chạy toàn bộ bước tạo đặc trưng đo được là 1,5 phút. Hai kiểm tra được thực hiện tự động trong script và lặp lại trong notebook 04:
+\begin{enumerate}
+    \item Số dòng không đổi sau merge (\code{assert}), tức không làm mất hay nhân bản khách hàng;
+    \item Danh sách cột của test bằng đúng danh sách cột của train trừ \code{TARGET}, cùng thứ tự (318 cột). Nếu lệch, mô hình sẽ nhận sai cột khi dự đoán.
+\end{enumerate}
+Hai file \code{train_engineered.parquet} và \code{test_engineered.parquet} được lưu trong \code{data/processed/}; định dạng Parquet giúp giảm dung lượng và tăng tốc đọc/ghi so với CSV.
+
+\subsection{Phân tích Weight of Evidence và Information Value}
+\label{sec:woe}
+Để bổ sung góc nhìn kiểu scorecard truyền thống, nhóm tính Weight of Evidence (WoE) và Information Value (IV) trên \textbf{phần train} (246{,}008 hồ sơ, đã loại holdout) bằng mô-đun \code{src/woe_iv.py}, trình bày trong notebook \code{04b_woe_iv.ipynb}. Quy ước theo Siddiqi~\cite{siddiqi2006credit}: \textit{good} là \code{TARGET}$=0$, \textit{bad} là \code{TARGET}$=1$,
+\[
+\mathrm{WoE}_i=\ln\frac{\mathrm{DistGood}_i}{\mathrm{DistBad}_i},\qquad
+\mathrm{IV}=\sum_i(\mathrm{DistGood}_i-\mathrm{DistBad}_i)\,\mathrm{WoE}_i,
+\]
+với làm mượt $+0{,}5$ ở mỗi bin để tránh $\ln 0$. Biến số được chia 10 bin phân vị (thiếu thành bin \code{Missing}); biến hạng mục giữ nguyên mức, nhóm mức hiếm ($<50$ quan sát) thành \code{Other}. Ngưỡng độ mạnh: IV $<0{,}02$ vô ích; $0{,}02$--$0{,}10$ yếu; $0{,}10$--$0{,}30$ trung bình; $0{,}30$--$0{,}50$ mạnh; $>0{,}50$ đáng ngờ.
+
+Bảng~\ref{tab:ivtop} liệt kê mười đặc trưng có IV cao nhất (toàn bộ 297 cột được lưu ở \code{artifacts/iv_table.csv}). \code{EXT_SOURCE_MEAN} có IV $=0{,}609>0{,}50$ nên bị gắn nhãn \textit{suspicious}: đây là trung bình các điểm tín dụng bên ngoài, tín hiệu vốn đã rất mạnh và có trước thời điểm vay, không phải rò rỉ nhãn, nhưng không nên phụ thuộc duy nhất vào một nguồn điểm. Năm đặc trưng kế tiếp đều là biến \code{EXT_SOURCE} hoặc tổ hợp của chúng (mạnh); \code{BUREAU_DEBT_RATIO_MAX} là biến nghiệp vụ đầu tiên ngoài nhóm điểm bên ngoài (IV $=0{,}146$, trung bình).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rlrll}
+\toprule
+Hạng & Đặc trưng & IV & Mức (Siddiqi) & Loại \\
+\midrule
+1 & \code{EXT_SOURCE_MEAN} & 0{,}6091 & đáng ngờ & số \\
+2 & \code{EXT2_EXT3_INTERACTION} & 0{,}4834 & mạnh & số \\
+3 & \code{EXT_SOURCE_MIN} & 0{,}4657 & mạnh & số \\
+4 & \code{EXT_SOURCE_MAX} & 0{,}4434 & mạnh & số \\
+5 & \code{EXT_SOURCE_3} & 0{,}3296 & mạnh & số \\
+6 & \code{EXT_SOURCE_2} & 0{,}3030 & mạnh & số \\
+7 & \code{EXT1_EXT2_INTERACTION} & 0{,}2184 & trung bình & số \\
+8 & \code{EXT_SOURCE_1} & 0{,}1512 & trung bình & số \\
+9 & \code{EXT_CREDIT_RATIO} & 0{,}1496 & trung bình & số \\
+10 & \code{BUREAU_DEBT_RATIO_MAX} & 0{,}1462 & trung bình & số \\
+\bottomrule
+\end{tabular}
+\caption{Mười đặc trưng có IV cao nhất, tính trên phần train (nguồn: \code{04b_woe_iv.ipynb}, \code{artifacts/iv_table.csv}).}
+\label{tab:ivtop}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{Images/woe/iv_top20.png}
+\caption{Hai mươi đặc trưng có IV cao nhất trên phần train. Đường đứt là các ngưỡng Siddiqi 0{,}02 / 0{,}10 / 0{,}30 / 0{,}50.}
+\label{fig:ivtop20}
+\end{figure}
+
+Trên 297 đặc trưng: 1 đáng ngờ, 5 mạnh, 12 trung bình, 155 yếu, 124 vô ích. Thứ hạng IV (đơn biến) tương quan Spearman $0{,}65$ với gain của LightGBM và $0{,}60$ với mean $|\mathrm{SHAP}|$ trên một mẫu 800 hồ sơ train; gain và SHAP (cùng mô hình) tương quan rất cao ($0{,}96$). Một số biến IV cao nhưng thứ hạng SHAP thấp hơn (ví dụ \code{EXT2_EXT3_INTERACTION}) vì mô hình đã dùng \code{EXT_SOURCE_MEAN} làm đại diện.
+
+Chia bin theo phân vị giúp \textbf{trung hoà ngoại biên thu nhập}: giá trị cực trị của \code{AMT_INCOME_TOTAL} (max $1{,}17\times 10^{8}$, trung vị 147{,}600 trên phần train) bị gói vào bin cao nhất, không tạo bin riêng. Bản thân thu nhập tuyệt đối có IV chỉ $0{,}011$ (vô ích theo Siddiqi): tín hiệu tài chính nằm ở các biến tỉ lệ/\textit{term} hơn là ở mức thu nhập thô. \code{ANNUITY_INCOME_PERCENT} và \code{CREDIT_INCOME_PERCENT} cũng có IV đơn biến thấp; \code{CREDIT_TERM} và \code{PAYMENT_RATE} mạnh hơn (IV $0{,}142$ và $0{,}091$).
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{Images/woe/woe_EXT_SOURCE_MEAN.png}
+\caption{WoE theo bin của \code{EXT_SOURCE_MEAN} (IV $0{,}609$).}
+\label{fig:woeext}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\linewidth}\centering
+\includegraphics[width=\linewidth]{Images/woe/woe_AMT_INCOME_TOTAL.png}
+\caption{WoE theo bin phân vị của \code{AMT_INCOME_TOTAL} (IV $0{,}011$); ngoại biên nằm trong bin cao nhất.}
+\label{fig:woeincome}
+\end{minipage}
+\end{figure}
