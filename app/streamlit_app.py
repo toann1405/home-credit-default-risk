@@ -28,7 +28,50 @@ from src.build_features import create_app_features              # noqa: E402
 from src.pipelines import to_category                           # noqa: E402
 from src.scoring import decision_band, pd_to_score              # noqa: E402
 
-ART = config.artifacts_dir()
+# #region agent log
+import inspect as _inspect
+import json as _json
+import time as _time
+try:
+    _fn = getattr(config, "artifacts_dir", None)
+    _code = getattr(_fn, "__code__", None)
+    _payload = {
+        "sessionId": "d444c1",
+        "runId": "pre-fix",
+        "hypothesisId": "A",
+        "location": "app/streamlit_app.py:ART",
+        "message": "inspect artifacts_dir before call",
+        "data": {
+            "config_file": getattr(config, "__file__", None),
+            "config_module": getattr(config, "__name__", None),
+            "config_type": type(config).__name__,
+            "fn_repr": repr(_fn),
+            "signature": str(_inspect.signature(_fn)) if _fn else None,
+            "co_varnames": list(_code.co_varnames) if _code else None,
+            "co_argcount": _code.co_argcount if _code else None,
+            "sys_path0": sys.path[0] if sys.path else None,
+        },
+        "timestamp": int(_time.time() * 1000),
+    }
+    with open(r"d:\STUDY\DM\BTL\home-credit-default-risk\.cursor\debug-d444c1.log", "a", encoding="utf-8") as _df:
+        _df.write(_json.dumps(_payload) + "\n")
+except Exception as _e:
+    with open(r"d:\STUDY\DM\BTL\home-credit-default-risk\.cursor\debug-d444c1.log", "a", encoding="utf-8") as _df:
+        _df.write(_json.dumps({"sessionId": "d444c1", "runId": "pre-fix", "hypothesisId": "B", "location": "app/streamlit_app.py:ART", "message": "inspect failed", "data": {"err": repr(_e)}, "timestamp": int(_time.time() * 1000)}) + "\n")
+# #endregion
+
+try:
+    ART = config.artifacts_dir()
+except TypeError as _te:
+    # #region agent log
+    try:
+        with open(r"d:\STUDY\DM\BTL\home-credit-default-risk\.cursor\debug-d444c1.log", "a", encoding="utf-8") as _df:
+            _df.write(_json.dumps({"sessionId": "d444c1", "runId": "pre-fix", "hypothesisId": "A", "location": "app/streamlit_app.py:ART.call", "message": "artifacts_dir TypeError", "data": {"err": repr(_te)}, "timestamp": int(_time.time() * 1000)}) + "\n")
+    except Exception:
+        pass
+    # #endregion
+    raise
+
 
 EDITABLE = [
     ('AMT_INCOME_TOTAL', 'Thu nhập năm', 'money'),

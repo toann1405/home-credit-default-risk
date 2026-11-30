@@ -42,6 +42,15 @@ def artifacts_dir() -> Path:
     Bản chạy thử (`python -m src.train --smoke`) ghi vào artifacts/smoke/
     để không ghi đè bản chính.
     """
+    # #region agent log
+    import json as _json
+    import time as _time
+    try:
+        with open(r"d:\STUDY\DM\BTL\home-credit-default-risk\.cursor\debug-d444c1.log", "a", encoding="utf-8") as _df:
+            _df.write(_json.dumps({"sessionId": "d444c1", "runId": "pre-fix", "hypothesisId": "C", "location": "src/config.py:artifacts_dir", "message": "current artifacts_dir entered", "data": {"file": str(Path(__file__).resolve()), "return": str(ARTIFACTS_DIR)}, "timestamp": int(_time.time() * 1000)}) + "\n")
+    except Exception:
+        pass
+    # #endregion
     return ARTIFACTS_DIR
 
 
